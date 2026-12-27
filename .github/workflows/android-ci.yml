@@ -72,9 +72,32 @@ jobs:
       - name: Verify 16 KB ELF Alignment
         run: ./gradlew verify16KbAlignment
 
+      - name: Rename APKs to README naming standard (CleanScan-v<version>-<abi>.apk)
+        run: |
+          VERSION=$(grep -E 'val appVersionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION" ]; then
+            VERSION="0.1.0"
+          fi
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          OUT_DIR="$RUNNER_TEMP/renamed-apks"
+          mkdir -p "$OUT_DIR"
+
+          for apk in app/build/outputs/apk/${{ inputs.build_variant }}/*.apk; do
+            base=$(basename "$apk")
+            abi=$(echo "$base" | sed -E 's/^app-(.+)-(release|debug)(-unsigned)?\.apk$/\1/')
+            if [ "${{ inputs.build_variant }}" = "debug" ]; then
+              target="CleanScan-v${VERSION}-${abi}-debug.apk"
+            else
+              target="CleanScan-v${VERSION}-${abi}.apk"
+            fi
+            cp "$apk" "$OUT_DIR/$target"
+            echo "Packaged: $target ($(du -h "$OUT_DIR/$target" | cut -f1))"
+          done
+
       - name: Upload built APKs
         uses: actions/upload-artifact@v4
         with:
-          name: CleanScan-${{ inputs.build_variant }}-apks
-          path: app/build/outputs/apk/${{ inputs.build_variant }}/*.apk
+          name: CleanScan-v${{ env.APP_VERSION }}-${{ inputs.build_variant }}-apks
+          path: ${{ runner.temp }}/renamed-apks/*.apk
           if-no-files-found: error
