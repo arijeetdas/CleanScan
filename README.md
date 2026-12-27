@@ -20,8 +20,6 @@
     <img src="https://img.shields.io/badge/Monet-Dynamic_Color-006A60?style=for-the-badge" alt="Monet Dynamic Color" />
     <img src="https://img.shields.io/badge/Native-Rust_16KB_Aligned-DEA584?style=for-the-badge&logo=rust&logoColor=black" alt="Rust 16KB Aligned" />
     <img src="https://img.shields.io/badge/Privacy-0_Permissions_%C2%B7_0_INTERNET-1B8755?style=for-the-badge" alt="0 Permissions and 0 INTERNET" />
-    <a href="https://github.com/arijeetdas/CleanScan/releases"><img src="https://img.shields.io/github/v/release/arijeetdas/CleanScan?style=for-the-badge" alt="Latest Release" /></a>
-    <a href="https://github.com/arijeetdas/CleanScan"><img src="https://img.shields.io/github/stars/arijeetdas/CleanScan?style=for-the-badge" alt="GitHub Stars" /></a>
   </p>
 
   <p align="center">
