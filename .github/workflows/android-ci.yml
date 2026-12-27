@@ -1,5 +1,6 @@
 name: CleanScan Build & APK Release
 
+# Strictly manual trigger only — never runs automatically on push or pull_request
 on:
   workflow_dispatch:
     inputs:
@@ -26,8 +27,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
 
       - name: Run JVM unit tests
         run: ./gradlew test
@@ -36,12 +43,16 @@ jobs:
         run: ./gradlew verifyZeroInternetPermission
 
       - name: Decode release keystore (if configured in repository secrets)
-        if: ${{ inputs.build_variant == 'release' && secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+        if: ${{ inputs.build_variant == 'release' }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "No RELEASE_KEYSTORE_BASE64 secret configured; release APK will be unsigned."
+          fi
 
       - name: Build all 4 ABI split APKs (universal, arm64-v8a, armeabi-v7a, x86_64)
         env:

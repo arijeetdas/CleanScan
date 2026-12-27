@@ -1,10 +1,8 @@
 <div align="center">
   <p align="center">
-    <img src="docs/assets/app_icon.png" width="90" alt="CleanScan app icon" />
-    &nbsp;&nbsp;&nbsp;
-    <img src="docs/assets/android_3d_head.svg" width="82" alt="3D Android Bot Head" />
-    &nbsp;&nbsp;&nbsp;
-    <img src="docs/assets/app_icon_pdf.png" width="90" alt="CleanScan PDF app icon" />
+    <img src="docs/assets/app_icon.png" width="96" alt="CleanScan app icon" />
+    &nbsp;&nbsp;&nbsp;&nbsp;
+    <img src="docs/assets/app_icon_pdf.png" width="96" alt="CleanScan PDF app icon" />
   </p>
 
   <p align="center">
@@ -43,7 +41,17 @@
 
 ## ✨ Why CleanScan?
 
-Most PDF utilities and document scanners force cloud uploads, paywalls, watermarks, or intrusive permissions. **CleanScan** is a native Kotlin + Jetpack Compose + Rust Android project built to give everyone a **complete, fast, and genuinely free PDF toolkit & document scanner** that never touches the internet.
+<table>
+  <tr>
+    <td width="110" align="center" valign="middle">
+      <img src="docs/assets/android_3d_head.svg" width="88" alt="3D Android Bot Head" />
+    </td>
+    <td valign="middle">
+      <b>Built 100% Native for Android</b><br />
+      Most PDF utilities and document scanners force cloud uploads, paywalls, watermarks, or intrusive permissions. <b>CleanScan</b> is a native Kotlin + Jetpack Compose + Rust Android project built to give everyone a <b>complete, fast, and genuinely free PDF toolkit &amp; document scanner</b> that never touches the internet.
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>
