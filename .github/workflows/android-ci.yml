@@ -98,6 +98,6 @@ jobs:
       - name: Upload built APKs
         uses: actions/upload-artifact@v4
         with:
-          name: CleanScan-v${{ env.APP_VERSION }}-${{ inputs.build_variant }}-apks
+          name: CleanScan-v${{ env.APP_VERSION }}-android-${{ inputs.build_variant }}
           path: ${{ runner.temp }}/renamed-apks/*.apk
           if-no-files-found: error
