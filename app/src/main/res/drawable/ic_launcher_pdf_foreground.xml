@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.82"
+        android:scaleY="0.82">
+        <!-- Back document sheet (soft peach) -->
+        <path
+            android:fillColor="#F6BFA9"
+            android:pathData="M43,29 H71 A4,4 0 0,1 75,33 V70 A4,4 0 0,1 71,74 H43 A4,4 0 0,1 39,70 V33 A4,4 0 0,1 43,29 Z" />
+
+        <!-- Front document sheet (white with folded top-right dog-ear and two pill-bar cutouts) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M37,34 H59 L69,44 V75 A4,4 0 0,1 65,79 H37 A4,4 0 0,1 33,75 V38 A4,4 0 0,1 37,34 Z M45.5,51 H56.5 A2,2 0 0,1 56.5,55 H45.5 A2,2 0 0,1 45.5,51 Z M40.5,58.5 H61.5 A2,2 0 0,1 61.5,62.5 H40.5 A2,2 0 0,1 40.5,58.5 Z" />
+
+        <!-- Folded dog-ear corner accent -->
+        <path
+            android:fillColor="#F6BFA9"
+            android:pathData="M59,34 V41 A3,3 0 0,0 62,44 H69 Z" />
+    </group>
+</vector>

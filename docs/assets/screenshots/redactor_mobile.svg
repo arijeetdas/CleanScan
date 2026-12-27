@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640" width="360" height="640">
+  <rect width="360" height="640" rx="32" fill="#101413" stroke="#3E4947" stroke-width="2"/>
+  <rect x="24" y="36" width="312" height="36" rx="18" fill="#1C201F"/>
+  <text x="180" y="59" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#E0E3E1">KYC Irreversible Redactor · Preview</text>
+  <rect x="36" y="96" width="288" height="360" rx="16" fill="#F7FAF8"/>
+  <rect x="64" y="156" width="170" height="22" rx="4" fill="#000000"/>
+  <rect x="64" y="210" width="140" height="22" rx="4" fill="#3E4947"/>
+  <text x="180" y="320" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#006A60" opacity="0.35" transform="rotate(-24 180 320)">FOR HOTEL CHECK-IN ONLY</text>
+  <rect x="68" y="480" width="224" height="30" rx="15" fill="#0B3D26"/>
+  <text x="180" y="500" text-anchor="middle" font-family="monospace" font-size="12" fill="#D1F2E1">1,482 chars → 0 hidden chars</text>
+  <rect x="36" y="540" width="288" height="56" rx="28" fill="#272B2A"/>
+  <text x="180" y="573" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#84D5C8">Solid Mask  |  Mosaic  |  Watermark</text>
+</svg>

@@ -1,0 +1,7 @@
+# CleanScan Cursor Rules
+Read and follow these single-source-of-truth files before editing code:
+- AGENTS.md
+- RULES.md
+- DESIGN_SYSTEM.md
+- PROJECT_STATUS.md
+- DECISIONS.md

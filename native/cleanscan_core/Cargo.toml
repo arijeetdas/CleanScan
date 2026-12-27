@@ -1,0 +1,16 @@
+[package]
+name = "cleanscan_core"
+version = "0.1.0"
+edition = "2021"
+description = "Offline SIMD-friendly pixel filter, irreversible redaction, JPEG EXIF scrubber, and SHA-256 kernel for CleanScan"
+
+[lib]
+name = "cleanscan_core"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

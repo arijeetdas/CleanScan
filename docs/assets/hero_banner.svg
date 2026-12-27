@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 180" width="900" height="180" role="img" aria-label="CleanScan animated offline privacy banner">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07221E" />
+      <stop offset="50%" stop-color="#0D3B35" />
+      <stop offset="100%" stop-color="#0A1F24" />
+    </linearGradient>
+    <linearGradient id="laser" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00E5B8" stop-opacity="0" />
+      <stop offset="50%" stop-color="#4DF3D2" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#00E5B8" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="pillGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#006A60" />
+      <stop offset="100%" stop-color="#1B8755" />
+    </linearGradient>
+  </defs>
+
+  <style>
+    @keyframes scanSweep {
+      0%, 100% { transform: translateY(0px); opacity: 0.25; }
+      50% { transform: translateY(112px); opacity: 0.95; }
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 0.45; transform: scale(0.92); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    @keyframes floatSoft {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .laser-line { animation: scanSweep 3.4s ease-in-out infinite; }
+    .dot-live { animation: pulseDot 2.2s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+    .float-badge { animation: floatSoft 4s ease-in-out infinite; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-weight: 800; fill: #F4FFFC; }
+    .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-weight: 500; fill: #A6DBD1; }
+    .pill { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12px; fill: #E6FFF9; }
+  </style>
+
+  <!-- Rounded Mineral Card -->
+  <rect x="2" y="2" width="896" height="176" rx="24" fill="url(#bg)" stroke="#1E5D55" stroke-width="1.5" />
+
+  <!-- Subtle Grid Motif -->
+  <g stroke="#2AD4B5" stroke-opacity="0.06" stroke-width="1">
+    <line x1="60" y1="0" x2="60" y2="180" />
+    <line x1="180" y1="0" x2="180" y2="180" />
+    <line x1="300" y1="0" x2="300" y2="180" />
+    <line x1="420" y1="0" x2="420" y2="180" />
+    <line x1="540" y1="0" x2="540" y2="180" />
+    <line x1="660" y1="0" x2="660" y2="180" />
+    <line x1="780" y1="0" x2="780" y2="180" />
+    <line x1="0" y1="60" x2="900" y2="60" />
+    <line x1="0" y1="120" x2="900" y2="120" />
+  </g>
+
+  <!-- Animated Scanning Beam -->
+  <g class="laser-line">
+    <rect x="28" y="32" width="844" height="2.5" rx="1.25" fill="url(#laser)" />
+    <rect x="28" y="26" width="844" height="14" fill="url(#laser)" opacity="0.16" />
+  </g>
+
+  <!-- Left Corner Scanner Frame -->
+  <g stroke="#4DF3D2" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.85">
+    <path d="M 38 56 L 38 36 L 58 36" />
+    <path d="M 842 36 L 862 36 L 862 56" />
+    <path d="M 38 124 L 38 144 L 58 144" />
+    <path d="M 842 144 L 862 144 L 862 124" />
+  </g>
+
+  <!-- Centered Title & Tagline -->
+  <text x="450" y="68" text-anchor="middle" font-size="34" class="title">CleanScan  ·  CleanScan PDF</text>
+  <text x="450" y="98" text-anchor="middle" font-size="15.5" class="sub">Scan Offline. Redact Irreversibly. Edit PDFs Without Uploading a Single Byte.</text>
+
+  <!-- Animated Trust Pills -->
+  <g class="float-badge">
+    <rect x="128" y="118" width="212" height="32" rx="16" fill="url(#pillGlow)" stroke="#4DF3D2" stroke-opacity="0.45" />
+    <circle cx="148" cy="134" r="4.5" fill="#7CFFE6" class="dot-live" />
+    <text x="240" y="138" text-anchor="middle" class="pill">0 PERMISSIONS · 0 INTERNET</text>
+
+    <rect x="352" y="118" width="196" height="32" rx="16" fill="#103935" stroke="#4DF3D2" stroke-opacity="0.4" />
+    <text x="450" y="138" text-anchor="middle" class="pill">IRREVERSIBLE KYC REDACT</text>
+
+    <rect x="566" y="118" width="186" height="32" rx="16" fill="#103935" stroke="#F4A261" stroke-opacity="0.55" />
+    <text x="659" y="138" text-anchor="middle" class="pill">OFFLINE PDF STUDIO</text>
+  </g>
+</svg>

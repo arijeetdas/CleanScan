@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84" role="img" aria-label="3D Android Bot Head">
+  <defs>
+    <!-- Glossy 3D Android Green Dome Gradient -->
+    <radialGradient id="head3d" cx="38%" cy="28%" r="68%" fx="34%" fy="24%">
+      <stop offset="0%" stop-color="#8CFFAC" />
+      <stop offset="32%" stop-color="#3DDC84" />
+      <stop offset="76%" stop-color="#1FB866" />
+      <stop offset="100%" stop-color="#0E7D42" />
+    </radialGradient>
+    <!-- Specular Top Highlight -->
+    <linearGradient id="gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+    <!-- Antenna 3D Gradient -->
+    <linearGradient id="ant" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7AF7A3" />
+      <stop offset="60%" stop-color="#3DDC84" />
+      <stop offset="100%" stop-color="#148A4B" />
+    </linearGradient>
+    <!-- Soft Drop Shadow -->
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#0A3D22" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <g filter="url(#dropShadow)">
+    <!-- Left Antenna -->
+    <path d="M 38 30 L 25 10" stroke="url(#ant)" stroke-width="6.5" stroke-linecap="round" />
+    <!-- Right Antenna -->
+    <path d="M 82 30 L 95 10" stroke="url(#ant)" stroke-width="6.5" stroke-linecap="round" />
+
+    <!-- 3D Rounded Dome Head -->
+    <path d="M 14 70 C 14 39, 34 22, 60 22 C 86 22, 106 39, 106 70 C 106 73.5, 103 76, 99.5 76 L 20.5 76 C 17 76, 14 73.5, 14 70 Z" fill="url(#head3d)" />
+
+    <!-- Specular Gloss Rim -->
+    <ellipse cx="54" cy="36" rx="28" ry="11" fill="url(#gloss)" />
+
+    <!-- Left 3D Eye -->
+    <circle cx="42" cy="52" r="6.2" fill="#0B1F14" />
+    <circle cx="40.2" cy="50" r="2.1" fill="#FFFFFF" opacity="0.92" />
+
+    <!-- Right 3D Eye -->
+    <circle cx="78" cy="52" r="6.2" fill="#0B1F14" />
+    <circle cx="76.2" cy="50" r="2.1" fill="#FFFFFF" opacity="0.92" />
+  </g>
+</svg>
