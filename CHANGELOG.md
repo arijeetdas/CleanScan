@@ -3,7 +3,22 @@
 All notable changes to **CleanScan** (`com.arijeet.cleanscan`) are documented in this file.  
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.0] - 2027-01-02
+
+### Added
+- **Android 17 (`API 37`) & Material 3 Expressive (`1.5.0`):** Upgraded `compileSdk`/`targetSdk` to `37`, Compose BOM to `2026.12.00`, Material 3 to `1.5.0` (`MaterialExpressiveTheme` + `MotionScheme.expressive()`), and rolled out shared M3E components (`ExpressiveSwitch` with ✓/✕ thumb icons, `ExpressiveConnectedButtonGroup`, squiggly `ExpressiveWavyLinearIndicator`, `ExpressiveMorphingFilterChip`, and press-to-squircle filled morphing buttons) across all screens and popups.
+- **Reimagined Sign PDF & Encrypted Presets:** Renamed `"Sign PDF (Handwritten Signature)"` to `"Sign PDF"`; added isolated Android Keystore AES-256-GCM Signature Preset storage (`noBackupFilesDir/signature_presets`, completely separate from Vault PDFs) with strict case-insensitive unique name validation, expandable top `Use from Presets` menu (clicking overrides canvas), 1-image import with filename/Reset/Delete, unified interactive Crop & Move grid + Draw Ink canvas (`FLAG_SECURE`), and `Apply on all pages` toggle.
+- **Upscale PDF & Target Max Size Toggle:** Added `PdfUpscaleBudgetCalculator` + print-mode PDF upscaling (`1.25x–3.00x`) in Optimize coupled to a toggleable `Target Max Size` card (OFF = unconstrained upscaling; ON = compression + size-capped upscaling that auto-disables when limit is exceeded).
+- **Gallery-Style Visual Crop PDF:** Replaced 4 crop sliders with a direct visual crop editor on the page canvas (`No Crop`, `Trim 5%`, `Trim 10%`, `Apply to All Pages`, change-gated `Apply`).
+- **Organize PDF Upgrades:** Replaced `+ Blank Page` with `+ Add Page ▾` (`Blank Page` & `From Image`), added distinct rounded page containers with aligned filled buttons, compact `+1` duplicate button, and separate `90° CCW` & `90° CW` rotation buttons.
+- **Unlimited Photo-to-PDF & Morphing Processing Loader:** Removed the 20-image picker limit on Import Image and added the M3E shape-morphing `"Working on it..."` spinner smoothly transforming into the Save PDF popup for Scan and Import Image flows.
+- **CleanScan Beta Debug Builds:** Configured `applicationIdSuffix = ".beta"` (`com.arijeet.cleanscan.beta`) with `CleanScan Beta` / `CleanScan PDF Beta` names for side-by-side testing.
+
+### Changed
+- **Universal Onboarding Enforcement (`ADR-018`):** Enforced full onboarding completion before CleanScan PDF, the Quick Scan app shortcut, or incoming external PDF intents execute, then automatically resumes the queued task upon completion.
+- **Convert Tab Cleanup:** Removed the redundant `Create New PDF from Gallery Images` button from CleanScan PDF's Convert tab.
+
+## [0.1.0] - 2026-12-27
 
 ### Added
 - **M0:** Initialized multi-agent governance suite (`AGENTS.md`, `RULES.md`, `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, `TEST_PLAN.md`, and thin tool pointers).

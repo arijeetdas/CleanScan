@@ -172,6 +172,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -3007,7 +3008,38 @@ private fun AboutCleanScanScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
 
-                    PrivacyTrustBadge(text = "Free & Open Source · 0 Permissions · 0 INTERNET")
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = semantic.verifiedPrivacyContainer,
+                        contentColor = semantic.onVerifiedPrivacyContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = "Free & Open Source",
+                                style = MaterialTheme.typography.labelLarge,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "0 Permissions",
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "0 INTERNET",
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -3088,23 +3120,25 @@ private fun AboutCleanScanScreen(
                 }
             }
 
-            // GitHub & Developer Website Action Buttons
+            // GitHub & Developer Website Action Buttons (M3E shape-morphing)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Button(
+                ExpressiveMorphingButton(
                     onClick = { onOpenUrl("https://github.com/arijeetdas/CleanScan") },
-                    shape = CircleShape,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
                 ) {
-                    Icon(Icons.Outlined.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_github),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("GitHub")
                 }
-                OutlinedButton(
+                ExpressiveMorphingTonalButton(
                     onClick = { onOpenUrl("https://arijeetdas.in") },
-                    shape = CircleShape,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
                 ) {
                     Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(18.dp))
