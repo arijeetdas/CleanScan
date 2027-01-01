@@ -81,6 +81,7 @@ import com.arijeet.cleanscan.core.designsystem.adaptive.rememberCleanScanWidthCl
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.ExpressivePrimaryButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveSwitch
 import com.arijeet.cleanscan.core.designsystem.components.PrivacyTrustBadge
 import com.arijeet.cleanscan.core.designsystem.theme.LocalCleanScanColors
 import com.arijeet.cleanscan.core.designsystem.theme.LocalReducedMotion
@@ -504,7 +505,7 @@ private fun PermissionsStep(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = biometricVaultEnabled,
                                 onCheckedChange = onToggleBiometricVault,
                             )
@@ -548,7 +549,7 @@ private fun PermissionsStep(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = pdfLauncherEnabled,
                                 onCheckedChange = onTogglePdfLauncher,
                             )

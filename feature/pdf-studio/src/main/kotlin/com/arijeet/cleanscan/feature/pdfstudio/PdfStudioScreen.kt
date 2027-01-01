@@ -89,6 +89,7 @@ import androidx.compose.material.icons.outlined.Square
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -165,9 +166,17 @@ import com.arijeet.cleanscan.core.designsystem.adaptive.rememberCleanScanWidthCl
 import com.arijeet.cleanscan.core.designsystem.components.CautionSignedBadge
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfHeaderTitle
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveConnectedButtonGroup
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingToolDock
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingFilterChip
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingIconButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalIconButton
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveNavItem
 import com.arijeet.cleanscan.core.designsystem.components.ExpressivePrimaryButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveSwitch
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveWavyLinearIndicator
 import com.arijeet.cleanscan.core.designsystem.components.PrivacyTrustBadge
 import com.arijeet.cleanscan.core.designsystem.theme.CleanScanMonoMetricStyle
 import com.arijeet.cleanscan.core.designsystem.theme.LocalCleanScanColors
@@ -208,6 +217,7 @@ fun PdfStudioRoute(
     val widthClass = rememberCleanScanWidthClass()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val vaultEnabled by viewModel.vaultEnabled.collectAsStateWithLifecycle()
+    val signaturePresets by viewModel.signaturePresets.collectAsStateWithLifecycle()
     var activeSheet by rememberSaveable { mutableStateOf(PdfToolSheet.NONE) }
     var showSaveDialog by rememberSaveable { mutableStateOf(false) }
     var saveFileNameInput by rememberSaveable { mutableStateOf("") }
@@ -287,6 +297,25 @@ fun PdfStudioRoute(
             }.getOrDefault(false)
             if (ok) {
                 Toast.makeText(context, "Saved ${req.second}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val addImagePagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val savedPaths = uris.mapIndexedNotNull { idx, uri ->
+                val dest = File(overlayImgDir, "page_img_${System.currentTimeMillis()}_$idx.jpg")
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { out -> input.copyTo(out) }
+                    }
+                    dest.absolutePath.takeIf { dest.exists() && dest.length() > 0L }
+                }.getOrNull()
+            }
+            if (savedPaths.isNotEmpty()) {
+                viewModel.insertImagePages(savedPaths)
             }
         }
     }
@@ -440,19 +469,19 @@ fun PdfStudioRoute(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(end = 10.dp),
                         ) {
-                            FilledTonalIconButton(
+                            ExpressiveMorphingTonalIconButton(
                                 onClick = viewModel::undo,
                                 enabled = state.canUndo,
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
                             }
-                            FilledTonalIconButton(
+                            ExpressiveMorphingTonalIconButton(
                                 onClick = viewModel::redo,
                                 enabled = state.canRedo,
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo")
                             }
-                            FilledIconButton(
+                            ExpressiveMorphingIconButton(
                                 onClick = {
                                     val base = state.metadata?.title
                                         ?.substringBeforeLast('.')
@@ -516,7 +545,7 @@ fun PdfStudioRoute(
                 .padding(innerPadding),
         ) {
             if (state.isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                ExpressiveWavyLinearIndicator(modifier = Modifier.fillMaxWidth())
             }
 
             if (state.loadError != null) {
@@ -733,6 +762,7 @@ fun PdfStudioRoute(
                     },
                     onApplyCrop = { crop, applyAll, recordUndo ->
                         viewModel.setCropRect(crop, applyAll, recordUndo)
+                        activeSheet = PdfToolSheet.NONE
                     },
                 )
                 PdfToolSheet.ORGANIZE -> OrganizeGroupedSheetContent(
@@ -743,10 +773,15 @@ fun PdfStudioRoute(
                     },
                     onMoveUp = viewModel::movePageUp,
                     onMoveDown = viewModel::movePageDown,
-                    onRotate = viewModel::rotatePage,
+                    onRotateCcw = viewModel::rotatePageCcw,
+                    onRotateCw = viewModel::rotatePageCw,
                     onDuplicate = viewModel::duplicatePage,
                     onRemove = viewModel::removePage,
                     onInsertBlank = viewModel::insertBlankPage,
+                    onInsertFromImage = {
+                        activeSheet = PdfToolSheet.NONE
+                        addImagePagePicker.launch(arrayOf("image/*"))
+                    },
                     onResetPages = viewModel::resetOrganizerPages,
                     onSplitRangeGroups = { expr, separate ->
                         viewModel.splitByRangeGroups(expr, separate, exportDir)
@@ -804,8 +839,11 @@ fun PdfStudioRoute(
                 PdfToolSheet.CONVERT -> ConvertGroupedSheetContent(
                     state = state,
                     vaultEnabled = vaultEnabled,
+                    onCompressEnabledChange = viewModel::setCompressEnabled,
                     onTargetKbChange = viewModel::setTargetCompressKb,
                     onGrayscaleChange = viewModel::setCompressGrayscale,
+                    onUpscaleEnabledChange = viewModel::setUpscaleEnabled,
+                    onUpscaleFactorChange = viewModel::setUpscaleFactor,
                     onCompress = {
                         viewModel.compressToCopy(exportDir)
                         activeSheet = PdfToolSheet.NONE
@@ -825,10 +863,6 @@ fun PdfStudioRoute(
                     onExportToImages = { format ->
                         viewModel.exportPdfToImages(exportDir, format)
                         activeSheet = PdfToolSheet.NONE
-                    },
-                    onImagesToPdf = {
-                        activeSheet = PdfToolSheet.NONE
-                        imagesToPdfPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     onReadingModeChange = viewModel::setReadingMode,
                     onOpenAnotherPdf = {
@@ -894,9 +928,18 @@ fun PdfStudioRoute(
     if (showSignaturePad) {
         SignaturePadDialog(
             outputDir = sigDir,
+            pageCount = state.livePageCount,
+            presets = signaturePresets,
+            onSavePreset = viewModel::saveSignaturePreset,
+            onLoadPreset = viewModel::loadSignaturePresetPngBytes,
+            onDeletePreset = viewModel::deleteSignaturePreset,
             onDismiss = { showSignaturePad = false },
-            onSignatureSaved = { pngPath ->
-                viewModel.addImageOrSignatureAnnotation(pngPath, isSignature = true)
+            onSignatureSaved = { pngPath, applyAll ->
+                viewModel.addImageOrSignatureAnnotation(
+                    imagePath = pngPath,
+                    isSignature = true,
+                    applyToAllPages = applyAll,
+                )
                 showSignaturePad = false
             },
         )
@@ -932,17 +975,21 @@ fun PdfStudioRoute(
             title = { Text("Discard unsaved changes?") },
             text = { Text("You have unsaved edits on this PDF. Save a copy first or discard your changes.") },
             dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) { Text("Cancel") }
+                ExpressiveMorphingTonalButton(onClick = { showDiscardDialog = false }) { Text("Cancel") }
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
+                    ExpressiveMorphingButton(
                         onClick = {
                             showDiscardDialog = false
                             viewModel.resetAllEdits()
                         },
-                    ) { Text("Discard", color = MaterialTheme.colorScheme.error) }
-                    FilledTonalButton(
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) { Text("Discard") }
+                    ExpressiveMorphingButton(
                         onClick = {
                             showDiscardDialog = false
                             val base = state.metadata?.title?.substringBeforeLast('.')?.take(36)?.ifBlank { "CleanScan_Document" } ?: "CleanScan_Document"
@@ -1050,12 +1097,12 @@ fun PdfStudioRoute(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveDialog = false }) {
+                ExpressiveMorphingTonalButton(onClick = { showSaveDialog = false }) {
                     Text("Cancel")
                 }
             },
             confirmButton = {
-                FilledTonalButton(
+                ExpressiveMorphingButton(
                     onClick = {
                         val stem = saveFileNameInput
                             .replace(Regex("""[^\w\- ]"""), "_")
@@ -1221,6 +1268,39 @@ private fun PdfCanvasPane(
         selectedWordRange != null ||
         state.selectedRedactionBoxId != null ||
         state.selectedAnnotationId != null
+
+    // Decoded ImageBitmap cache for imported image pages (keyed by imagePath to rotation)
+    val decodedImagePageBitmaps = remember(state.activePdfPath) {
+        mutableStateMapOf<Pair<String, Int>, ImageBitmap>()
+    }
+    val activeImagePages = remember(state.organizerPages) {
+        state.organizerPages
+            .mapNotNull { item ->
+                val p = item.imagePath ?: return@mapNotNull null
+                p to (((item.rotationDegrees % 360) + 360) % 360)
+            }
+            .distinct()
+    }
+    LaunchedEffect(activeImagePages) {
+        activeImagePages.forEach { key ->
+            if (key !in decodedImagePageBitmaps) {
+                val bmp = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val raw = BitmapFactory.decodeFile(key.first) ?: return@runCatching null
+                        if (key.second == 0) {
+                            raw.asImageBitmap()
+                        } else {
+                            val m = android.graphics.Matrix().apply { postRotate(key.second.toFloat()) }
+                            val rot = android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                            if (rot !== raw) raw.recycle()
+                            rot.asImageBitmap()
+                        }
+                    }.getOrNull()
+                }
+                if (bmp != null) decodedImagePageBitmaps[key] = bmp
+            }
+        }
+    }
 
     // Decoded ImageBitmap cache keyed by (sourcePageIndex, normalizedRotation) so 90°/270° rotation
     // transforms the actual bitmap dimensions and NEVER clips page content off-screen!
@@ -1477,7 +1557,13 @@ private fun PdfCanvasPane(
                     val isBlank = pageItem?.sourcePageIndex == -1
                     val srcIdx = pageItem?.sourcePageIndex ?: -1
                     val rotation = ((pageItem?.rotationDegrees ?: 0) % 360 + 360) % 360
-                    val bmp = if (srcIdx >= 0) decodedBitmaps[srcIdx to rotation] ?: decodedBitmaps[srcIdx to 0] else null
+                    val bmp = when {
+                        !pageItem?.imagePath.isNullOrBlank() ->
+                            decodedImagePageBitmaps[pageItem!!.imagePath!! to rotation]
+                                ?: decodedImagePageBitmaps[pageItem.imagePath!! to 0]
+                        srcIdx >= 0 -> decodedBitmaps[srcIdx to rotation] ?: decodedBitmaps[srcIdx to 0]
+                        else -> null
+                    }
                     val links = if (srcIdx >= 0) state.pageLinksBySourceIndex[srcIdx].orEmpty() else emptyList()
 
                     val grayFilter = remember(state.compressGrayscale) {
@@ -2708,7 +2794,7 @@ private fun CompressSheetContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = state.compressGrayscale, onCheckedChange = onGrayscaleChange)
+            ExpressiveSwitch(checked = state.compressGrayscale, onCheckedChange = onGrayscaleChange)
         }
 
         ExpressivePrimaryButton(
@@ -2818,22 +2904,13 @@ private fun FlattenSheetContent(
         )
 
         Text("Irreversible Redact Style (No Blur)", style = MaterialTheme.typography.titleMedium)
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            SegmentedButton(
-                selected = state.selectedRedactionMode == RedactionMode.SOLID_MASK,
-                onClick = { onRedactionModeChange(RedactionMode.SOLID_MASK) },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-            ) {
-                Text("Solid Mask")
-            }
-            SegmentedButton(
-                selected = state.selectedRedactionMode == RedactionMode.MOSAIC,
-                onClick = { onRedactionModeChange(RedactionMode.MOSAIC) },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-            ) {
-                Text("Mosaic")
-            }
-        }
+        ExpressiveConnectedButtonGroup(
+            options = listOf("Solid Mask", "Mosaic"),
+            selectedIndex = if (state.selectedRedactionMode == RedactionMode.SOLID_MASK) 0 else 1,
+            onSelect = { idx ->
+                onRedactionModeChange(if (idx == 0) RedactionMode.SOLID_MASK else RedactionMode.MOSAIC)
+            },
+        )
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2877,7 +2954,7 @@ private fun FlattenSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Diagonal Watermark", style = MaterialTheme.typography.titleMedium)
-            Switch(checked = state.flattenWatermarkEnabled, onCheckedChange = onWatermarkEnabled)
+            ExpressiveSwitch(checked = state.flattenWatermarkEnabled, onCheckedChange = onWatermarkEnabled)
         }
 
         if (state.flattenWatermarkEnabled) {
@@ -2908,7 +2985,7 @@ private fun FlattenSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Add Page Numbers (Page 1 of N)", style = MaterialTheme.typography.titleMedium)
-            Switch(checked = state.flattenAddPageNumbers, onCheckedChange = onPageNumbersChange)
+            ExpressiveSwitch(checked = state.flattenAddPageNumbers, onCheckedChange = onPageNumbersChange)
         }
 
         ExpressivePrimaryButton(
@@ -2929,7 +3006,6 @@ private fun MoreToolsSheetContent(
     onReadingModeChange: (ReadingMode) -> Unit,
     onOpenAnotherPdf: () -> Unit,
     onExportToImages: () -> Unit,
-    onImagesToPdf: () -> Unit,
     onAddToVault: () -> Unit,
 ) {
     Column(
@@ -2942,23 +3018,11 @@ private fun MoreToolsSheetContent(
         Text("PDF Tools & Reading Mode", style = MaterialTheme.typography.headlineSmall)
 
         Text("Reading Mode", style = MaterialTheme.typography.titleMedium)
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            ReadingMode.entries.forEachIndexed { idx, mode ->
-                SegmentedButton(
-                    selected = readingMode == mode,
-                    onClick = { onReadingModeChange(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = ReadingMode.entries.size),
-                ) {
-                    Text(
-                        when (mode) {
-                            ReadingMode.LIGHT -> "Light"
-                            ReadingMode.SEPIA -> "Sepia"
-                            ReadingMode.NIGHT_INVERT -> "Night"
-                        },
-                    )
-                }
-            }
-        }
+        ExpressiveConnectedButtonGroup(
+            options = listOf("Light", "Sepia", "Night"),
+            selectedIndex = ReadingMode.entries.indexOf(readingMode),
+            onSelect = { idx -> onReadingModeChange(ReadingMode.entries[idx]) },
+        )
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2977,7 +3041,7 @@ private fun MoreToolsSheetContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = makeOcrReadable, onCheckedChange = onMakeOcrReadableChange)
+            ExpressiveSwitch(checked = makeOcrReadable, onCheckedChange = onMakeOcrReadableChange)
         }
 
         FilledTonalButton(
@@ -2996,15 +3060,6 @@ private fun MoreToolsSheetContent(
             Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Export All Pages as JPEG Images")
-        }
-
-        FilledTonalButton(
-            onClick = onImagesToPdf,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-        ) {
-            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Create New PDF from Gallery Images")
         }
 
         Button(
@@ -3148,7 +3203,7 @@ fun KycPdfRedactorRoute(
                         onClick = { showLibraryPicker = true },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = { importPdfLauncher.launch(arrayOf("application/pdf")) },
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     ) {
@@ -3198,7 +3253,7 @@ fun KycPdfRedactorRoute(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FilledTonalIconButton(
+                        ExpressiveMorphingTonalIconButton(
                             onClick = viewModel::closePdf,
                             modifier = Modifier.size(36.dp),
                         ) {
@@ -3225,18 +3280,16 @@ fun KycPdfRedactorRoute(
                                 maxLines = 1,
                             )
                         }
-                        FilledIconButton(
+                        ExpressiveMorphingIconButton(
                             onClick = { openSaveFlow(addToVaultAfter = false) },
                             enabled = state.canSave,
-                            shape = CircleShape,
                             modifier = Modifier.size(36.dp),
                         ) {
                             Icon(Icons.Outlined.Save, contentDescription = "Save Redacted PDF", modifier = Modifier.size(18.dp))
                         }
-                        FilledTonalButton(
+                        ExpressiveMorphingTonalButton(
                             onClick = { openSaveFlow(addToVaultAfter = true) },
                             enabled = vaultEnabled && !state.isBusy && state.organizerPages.isNotEmpty() && !state.isSignedReadOnlyLock,
-                            shape = CircleShape,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.height(36.dp),
                         ) {
@@ -3253,24 +3306,24 @@ fun KycPdfRedactorRoute(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            ExpressiveMorphingTonalIconButton(
                                 onClick = viewModel::undo,
                                 enabled = state.canUndo,
                                 modifier = Modifier.size(34.dp),
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
                             }
-                            IconButton(
+                            ExpressiveMorphingTonalIconButton(
                                 onClick = viewModel::redo,
                                 enabled = state.canRedo,
                                 modifier = Modifier.size(34.dp),
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", modifier = Modifier.size(18.dp))
                             }
-                            IconButton(
+                            ExpressiveMorphingTonalIconButton(
                                 onClick = viewModel::resetAllEdits,
                                 enabled = state.canSave,
                                 modifier = Modifier.size(34.dp),
@@ -3310,7 +3363,7 @@ fun KycPdfRedactorRoute(
             }
 
             if (state.isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                ExpressiveWavyLinearIndicator(modifier = Modifier.fillMaxWidth())
             }
 
             // 2. Expansive Live PDF Canvas (or clean encrypted/error notice if user picked a locked PDF)
@@ -3578,7 +3631,7 @@ fun KycPdfRedactorRoute(
                 }
             },
             dismissButton = {
-                TextButton(
+                ExpressiveMorphingTonalButton(
                     onClick = {
                         showSaveDialog = false
                         pendingSaveToVault = false
@@ -3588,7 +3641,7 @@ fun KycPdfRedactorRoute(
                 }
             },
             confirmButton = {
-                FilledTonalButton(
+                ExpressiveMorphingButton(
                     onClick = {
                         val stem = saveFileNameInput
                             .replace(Regex("""[^\w\- ]"""), "_")
@@ -3663,7 +3716,7 @@ private fun KycOverlaysSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Diagonal Watermark", style = MaterialTheme.typography.titleMedium)
-            Switch(checked = state.flattenWatermarkEnabled, onCheckedChange = onWatermarkEnabled)
+            ExpressiveSwitch(checked = state.flattenWatermarkEnabled, onCheckedChange = onWatermarkEnabled)
         }
 
         if (state.flattenWatermarkEnabled) {
@@ -3694,7 +3747,7 @@ private fun KycOverlaysSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Add Page Numbers (Page 1 of N)", style = MaterialTheme.typography.titleMedium)
-            Switch(checked = state.flattenAddPageNumbers, onCheckedChange = onPageNumbersChange)
+            ExpressiveSwitch(checked = state.flattenAddPageNumbers, onCheckedChange = onPageNumbersChange)
         }
 
         ExpressivePrimaryButton(

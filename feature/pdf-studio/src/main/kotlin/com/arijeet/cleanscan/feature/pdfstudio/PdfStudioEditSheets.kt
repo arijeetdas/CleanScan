@@ -6,6 +6,15 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
+import android.graphics.Rect as AndroidRect
+import android.graphics.RectF as AndroidRectF
+import android.provider.OpenableColumns
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +24,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +43,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.RotateLeft
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -42,9 +55,12 @@ import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
@@ -53,12 +69,17 @@ import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -70,6 +91,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,14 +107,30 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveConnectedButtonGroup
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingFilterChip
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalIconButton
 import com.arijeet.cleanscan.core.designsystem.components.ExpressivePrimaryButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveSwitch
 import com.arijeet.cleanscan.core.designsystem.components.PrivacyTrustBadge
 import com.arijeet.cleanscan.core.designsystem.theme.CleanScanMonoMetricStyle
 import com.arijeet.cleanscan.core.domain.model.PdfCropRect
@@ -100,11 +138,17 @@ import com.arijeet.cleanscan.core.domain.model.PdfFontFamily
 import com.arijeet.cleanscan.core.domain.model.PdfShapeKind
 import com.arijeet.cleanscan.core.domain.model.PdfSplitRangeParser
 import com.arijeet.cleanscan.core.domain.model.PdfImageExportFormat
+import com.arijeet.cleanscan.core.domain.model.PdfUpscaleBudgetCalculator
 import com.arijeet.cleanscan.core.domain.model.ReadingMode
 import com.arijeet.cleanscan.core.domain.model.RedactionMode
+import com.arijeet.cleanscan.core.domain.model.SignaturePreset
+import com.arijeet.cleanscan.core.domain.model.SignaturePresetNameValidation
+import com.arijeet.cleanscan.core.domain.model.SignaturePresetValidator
 import com.arijeet.cleanscan.core.domain.model.SplitParseResult
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 internal val EDIT_PALETTE_COLORS = listOf(
     0xFF111111L, // Ink Black
@@ -142,17 +186,11 @@ internal fun EditPdfSheetContent(
     ) {
         Text("Edit PDF", style = MaterialTheme.typography.headlineSmall)
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf("Annotate & Sign", "Crop PDF").forEachIndexed { idx, label ->
-                SegmentedButton(
-                    selected = subTab == idx,
-                    onClick = { subTab = idx },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
-                ) {
-                    Text(label)
-                }
-            }
-        }
+        ExpressiveConnectedButtonGroup(
+            options = listOf("Annotate & Sign", "Crop PDF"),
+            selectedIndex = subTab,
+            onSelect = { subTab = it },
+        )
 
         if (subTab == 0) {
             Text(
@@ -189,165 +227,237 @@ internal fun EditPdfSheetContent(
                 )
             }
             ExpressivePrimaryButton(
-                text = "Sign PDF (Handwritten Signature)",
+                text = "Sign PDF",
                 onClick = onSignPdfClick,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
+            val initialCrop = curCrop
             val liveCrop = PdfCropRect(cropLeft, cropTop, cropRight, cropBottom)
+            val hasCropChanged = kotlin.math.abs(liveCrop.left - initialCrop.left) > 0.002f ||
+                kotlin.math.abs(liveCrop.top - initialCrop.top) > 0.002f ||
+                kotlin.math.abs(liveCrop.right - initialCrop.right) > 0.002f ||
+                kotlin.math.abs(liveCrop.bottom - initialCrop.bottom) > 0.002f ||
+                (applyCropToAll && liveCrop.isCropped)
+
             val srcBytes: ByteArray? = state.currentItem?.sourcePageIndex
                 ?.takeIf { it >= 0 }
                 ?.let { state.pagePreviewsBySourceIndex[it] }
+            val imgPagePath: String? = state.currentItem?.imagePath
             val pageRot: Int = state.currentItem?.rotationDegrees ?: 0
-            val previewBmp: Bitmap? = remember(srcBytes, pageRot) {
-                srcBytes?.let { bytes ->
-                    runCatching {
-                        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
-                        val normRot = ((pageRot % 360) + 360) % 360
-                        if (normRot == 0) {
-                            raw
-                        } else {
-                            val m = Matrix().apply { postRotate(normRot.toFloat()) }
-                            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also {
-                                if (it !== raw) raw.recycle()
-                            }
+            val previewBmp: Bitmap? = remember(srcBytes, imgPagePath, pageRot) {
+                runCatching {
+                    val raw = when {
+                        srcBytes != null -> BitmapFactory.decodeByteArray(srcBytes, 0, srcBytes.size)
+                        !imgPagePath.isNullOrBlank() -> BitmapFactory.decodeFile(imgPagePath)
+                        else -> null
+                    } ?: return@runCatching null
+                    val normRot = ((pageRot % 360) + 360) % 360
+                    if (normRot == 0) {
+                        raw
+                    } else {
+                        val m = Matrix().apply { postRotate(normRot.toFloat()) }
+                        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also {
+                            if (it !== raw) raw.recycle()
                         }
-                    }.getOrNull()
-                }
+                    }
+                }.getOrNull()
             }
             val primaryColor = MaterialTheme.colorScheme.primary
 
             Text(
-                "Live crop updates immediately on the page. Tap Save in the header when finished.",
+                "Drag corners or edges to crop directly on the page, or pick a preset below.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // Live Cropped Page Preview right inside the Crop tab
+            // Interactive Gallery-Style Visual Crop Canvas (No Sliders!)
+            var dragTarget by remember { mutableStateOf(0) } // 1=TL, 2=TR, 3=BL, 4=BR, 5=T, 6=B, 7=L, 8=R, 9=MOVE
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(176.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .height(300.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 contentAlignment = Alignment.Center,
             ) {
-                if (previewBmp != null) {
-                    val ratio = (previewBmp.width.toFloat() / previewBmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.4f, 2.4f)
-                    Box(
-                        modifier = Modifier
-                            .height(160.dp)
-                            .aspectRatio(ratio)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White),
-                    ) {
+                val ratio = if (previewBmp != null) {
+                    (previewBmp.width.toFloat() / previewBmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 2.2f)
+                } else {
+                    595f / 842f
+                }
+                Box(
+                    modifier = Modifier
+                        .height(276.dp)
+                        .aspectRatio(ratio)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White)
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val cl = cropLeft * w
+                                    val ct = cropTop * h
+                                    val cr = cropRight * w
+                                    val cb = cropBottom * h
+                                    val hit = 54f
+                                    dragTarget = when {
+                                        kotlin.math.hypot((offset.x - cl).toDouble(), (offset.y - ct).toDouble()) < hit -> 1
+                                        kotlin.math.hypot((offset.x - cr).toDouble(), (offset.y - ct).toDouble()) < hit -> 2
+                                        kotlin.math.hypot((offset.x - cl).toDouble(), (offset.y - cb).toDouble()) < hit -> 3
+                                        kotlin.math.hypot((offset.x - cr).toDouble(), (offset.y - cb).toDouble()) < hit -> 4
+                                        kotlin.math.abs(offset.y - ct) < hit && offset.x in cl..cr -> 5
+                                        kotlin.math.abs(offset.y - cb) < hit && offset.x in cl..cr -> 6
+                                        kotlin.math.abs(offset.x - cl) < hit && offset.y in ct..cb -> 7
+                                        kotlin.math.abs(offset.x - cr) < hit && offset.y in ct..cb -> 8
+                                        offset.x in cl..cr && offset.y in ct..cb -> 9
+                                        else -> 0
+                                    }
+                                },
+                                onDragEnd = { dragTarget = 0 },
+                                onDragCancel = { dragTarget = 0 },
+                                onDrag = { change, dragAmount ->
+                                    if (dragTarget == 0) return@detectDragGestures
+                                    change.consume()
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val dx = dragAmount.x / w
+                                    val dy = dragAmount.y / h
+                                    val minGap = 0.15f
+                                    when (dragTarget) {
+                                        1 -> {
+                                            cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minGap)
+                                            cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minGap)
+                                        }
+                                        2 -> {
+                                            cropRight = (cropRight + dx).coerceIn(cropLeft + minGap, 1f)
+                                            cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minGap)
+                                        }
+                                        3 -> {
+                                            cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minGap)
+                                            cropBottom = (cropBottom + dy).coerceIn(cropTop + minGap, 1f)
+                                        }
+                                        4 -> {
+                                            cropRight = (cropRight + dx).coerceIn(cropLeft + minGap, 1f)
+                                            cropBottom = (cropBottom + dy).coerceIn(cropTop + minGap, 1f)
+                                        }
+                                        5 -> cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minGap)
+                                        6 -> cropBottom = (cropBottom + dy).coerceIn(cropTop + minGap, 1f)
+                                        7 -> cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minGap)
+                                        8 -> cropRight = (cropRight + dx).coerceIn(cropLeft + minGap, 1f)
+                                        9 -> {
+                                            val bw = cropRight - cropLeft
+                                            val bh = cropBottom - cropTop
+                                            val nl = (cropLeft + dx).coerceIn(0f, 1f - bw)
+                                            val nt = (cropTop + dy).coerceIn(0f, 1f - bh)
+                                            cropLeft = nl
+                                            cropRight = nl + bw
+                                            cropTop = nt
+                                            cropBottom = nt + bh
+                                        }
+                                    }
+                                },
+                            )
+                        },
+                ) {
+                    if (previewBmp != null) {
                         Image(
                             bitmap = previewBmp.asImageBitmap(),
-                            contentDescription = "Live crop preview",
+                            contentDescription = "Interactive crop canvas",
                             contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val cl = liveCrop.left * size.width
-                            val ct = liveCrop.top * size.height
-                            val cr = liveCrop.right * size.width
-                            val cb = liveCrop.bottom * size.height
-                            if (liveCrop.isCropped) {
-                                val veil = Color.Black.copy(alpha = 0.50f)
-                                drawRect(veil, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, ct))
-                                drawRect(veil, Offset(0f, cb), androidx.compose.ui.geometry.Size(size.width, size.height - cb))
-                                drawRect(veil, Offset(0f, ct), androidx.compose.ui.geometry.Size(cl, cb - ct))
-                                drawRect(veil, Offset(cr, ct), androidx.compose.ui.geometry.Size(size.width - cr, cb - ct))
-                                drawRect(primaryColor, Offset(cl, ct), androidx.compose.ui.geometry.Size(cr - cl, cb - ct), style = Stroke(3.5f))
-                            }
+                    }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cl = cropLeft * size.width
+                        val ct = cropTop * size.height
+                        val cr = cropRight * size.width
+                        val cb = cropBottom * size.height
+                        val cw = (cr - cl).coerceAtLeast(1f)
+                        val ch = (cb - ct).coerceAtLeast(1f)
+
+                        // Dark veil outside crop bounds
+                        val veil = Color.Black.copy(alpha = 0.52f)
+                        drawRect(veil, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, ct))
+                        drawRect(veil, Offset(0f, cb), androidx.compose.ui.geometry.Size(size.width, size.height - cb))
+                        drawRect(veil, Offset(0f, ct), androidx.compose.ui.geometry.Size(cl, ch))
+                        drawRect(veil, Offset(cr, ct), androidx.compose.ui.geometry.Size(size.width - cr, ch))
+
+                        // Rule-of-thirds interior guide lines
+                        val gridColor = Color.White.copy(alpha = 0.45f)
+                        for (k in 1..2) {
+                            val gx = cl + cw * (k / 3f)
+                            val gy = ct + ch * (k / 3f)
+                            drawLine(gridColor, Offset(gx, ct), Offset(gx, cb), strokeWidth = 1.5f)
+                            drawLine(gridColor, Offset(cl, gy), Offset(cr, gy), strokeWidth = 1.5f)
                         }
+
+                        // Crop border
+                        drawRect(primaryColor, Offset(cl, ct), androidx.compose.ui.geometry.Size(cw, ch), style = Stroke(3f))
+
+                        // Gallery-style thick L-bracket corner handles
+                        val arm = 24f
+                        val thick = 7f
+                        // Top-left
+                        drawLine(Color.White, Offset(cl, ct), Offset(cl + arm, ct), strokeWidth = thick, cap = StrokeCap.Round)
+                        drawLine(Color.White, Offset(cl, ct), Offset(cl, ct + arm), strokeWidth = thick, cap = StrokeCap.Round)
+                        // Top-right
+                        drawLine(Color.White, Offset(cr, ct), Offset(cr - arm, ct), strokeWidth = thick, cap = StrokeCap.Round)
+                        drawLine(Color.White, Offset(cr, ct), Offset(cr, ct + arm), strokeWidth = thick, cap = StrokeCap.Round)
+                        // Bottom-left
+                        drawLine(Color.White, Offset(cl, cb), Offset(cl + arm, cb), strokeWidth = thick, cap = StrokeCap.Round)
+                        drawLine(Color.White, Offset(cl, cb), Offset(cl, cb - arm), strokeWidth = thick, cap = StrokeCap.Round)
+                        // Bottom-right
+                        drawLine(Color.White, Offset(cr, cb), Offset(cr - arm, cb), strokeWidth = thick, cap = StrokeCap.Round)
+                        drawLine(Color.White, Offset(cr, cb), Offset(cr, cb - arm), strokeWidth = thick, cap = StrokeCap.Round)
+
+                        // Edge midpoint bars
+                        val midBar = 18f
+                        drawLine(primaryColor, Offset(cl + cw / 2f - midBar / 2f, ct), Offset(cl + cw / 2f + midBar / 2f, ct), strokeWidth = 6f, cap = StrokeCap.Round)
+                        drawLine(primaryColor, Offset(cl + cw / 2f - midBar / 2f, cb), Offset(cl + cw / 2f + midBar / 2f, cb), strokeWidth = 6f, cap = StrokeCap.Round)
+                        drawLine(primaryColor, Offset(cl, ct + ch / 2f - midBar / 2f), Offset(cl, ct + ch / 2f + midBar / 2f), strokeWidth = 6f, cap = StrokeCap.Round)
+                        drawLine(primaryColor, Offset(cr, ct + ch / 2f - midBar / 2f), Offset(cr, ct + ch / 2f + midBar / 2f), strokeWidth = 6f, cap = StrokeCap.Round)
                     }
                 }
             }
 
+            // Preset chips: No Crop, Trim 5%, Trim 10%
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    FilterChip(
+                    ExpressiveMorphingFilterChip(
                         selected = !liveCrop.isCropped,
                         onClick = {
                             cropLeft = 0f; cropTop = 0f; cropRight = 1f; cropBottom = 1f
-                            onApplyCrop(PdfCropRect(0f, 0f, 1f, 1f), applyCropToAll, true)
                         },
-                        label = { Text("No Crop") },
+                        label = "No Crop",
                     )
                 }
                 item {
-                    FilterChip(
-                        selected = liveCrop.left == 0.05f && liveCrop.top == 0.05f && liveCrop.right == 0.95f && liveCrop.bottom == 0.95f,
+                    ExpressiveMorphingFilterChip(
+                        selected = kotlin.math.abs(liveCrop.left - 0.05f) < 0.005f &&
+                            kotlin.math.abs(liveCrop.top - 0.05f) < 0.005f &&
+                            kotlin.math.abs(liveCrop.right - 0.95f) < 0.005f &&
+                            kotlin.math.abs(liveCrop.bottom - 0.95f) < 0.005f,
                         onClick = {
                             cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
-                            onApplyCrop(PdfCropRect(0.05f, 0.05f, 0.95f, 0.95f), applyCropToAll, true)
                         },
-                        label = { Text("Trim 5%") },
+                        label = "Trim 5%",
                     )
                 }
                 item {
-                    FilterChip(
-                        selected = liveCrop.left == 0.10f && liveCrop.top == 0.10f && liveCrop.right == 0.90f && liveCrop.bottom == 0.90f,
+                    ExpressiveMorphingFilterChip(
+                        selected = kotlin.math.abs(liveCrop.left - 0.10f) < 0.005f &&
+                            kotlin.math.abs(liveCrop.top - 0.10f) < 0.005f &&
+                            kotlin.math.abs(liveCrop.right - 0.90f) < 0.005f &&
+                            kotlin.math.abs(liveCrop.bottom - 0.90f) < 0.005f,
                         onClick = {
                             cropLeft = 0.10f; cropTop = 0.10f; cropRight = 0.90f; cropBottom = 0.90f
-                            onApplyCrop(PdfCropRect(0.10f, 0.10f, 0.90f, 0.90f), applyCropToAll, true)
                         },
-                        label = { Text("Trim 10%") },
+                        label = "Trim 10%",
                     )
                 }
             }
-
-            CropSliderRow(
-                label = "Top",
-                value = cropTop,
-                range = 0f..0.4f,
-                onChange = {
-                    cropTop = it
-                    onApplyCrop(PdfCropRect(cropLeft, it, cropRight, cropBottom), applyCropToAll, false)
-                },
-                onFinished = {
-                    onApplyCrop(PdfCropRect(cropLeft, cropTop, cropRight, cropBottom), applyCropToAll, true)
-                },
-            )
-            CropSliderRow(
-                label = "Bottom",
-                value = 1f - cropBottom,
-                range = 0f..0.4f,
-                onChange = {
-                    val nb = 1f - it
-                    cropBottom = nb
-                    onApplyCrop(PdfCropRect(cropLeft, cropTop, cropRight, nb), applyCropToAll, false)
-                },
-                onFinished = {
-                    onApplyCrop(PdfCropRect(cropLeft, cropTop, cropRight, cropBottom), applyCropToAll, true)
-                },
-            )
-            CropSliderRow(
-                label = "Left",
-                value = cropLeft,
-                range = 0f..0.4f,
-                onChange = {
-                    cropLeft = it
-                    onApplyCrop(PdfCropRect(it, cropTop, cropRight, cropBottom), applyCropToAll, false)
-                },
-                onFinished = {
-                    onApplyCrop(PdfCropRect(cropLeft, cropTop, cropRight, cropBottom), applyCropToAll, true)
-                },
-            )
-            CropSliderRow(
-                label = "Right",
-                value = 1f - cropRight,
-                range = 0f..0.4f,
-                onChange = {
-                    val nr = 1f - it
-                    cropRight = nr
-                    onApplyCrop(PdfCropRect(cropLeft, cropTop, nr, cropBottom), applyCropToAll, false)
-                },
-                onFinished = {
-                    onApplyCrop(PdfCropRect(cropLeft, cropTop, cropRight, cropBottom), applyCropToAll, true)
-                },
-            )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -355,40 +465,21 @@ internal fun EditPdfSheetContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Apply to All Pages", style = MaterialTheme.typography.titleSmall)
-                Switch(
+                ExpressiveSwitch(
                     checked = applyCropToAll,
-                    onCheckedChange = { checked ->
-                        applyCropToAll = checked
-                        onApplyCrop(PdfCropRect(cropLeft, cropTop, cropRight, cropBottom), checked, true)
-                    },
+                    onCheckedChange = { applyCropToAll = it },
                 )
             }
-        }
-    }
-}
 
-@Composable
-private fun CropSliderRow(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit,
-    onFinished: () -> Unit = {},
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(56.dp))
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            onValueChangeFinished = onFinished,
-            valueRange = range,
-            modifier = Modifier.weight(1f),
-        )
-        Text("${(value * 100).toInt()}%", style = CleanScanMonoMetricStyle, modifier = Modifier.width(40.dp))
+            ExpressivePrimaryButton(
+                text = if (applyCropToAll) "Apply to All Pages" else "Apply",
+                enabled = hasCropChanged,
+                onClick = {
+                    onApplyCrop(liveCrop, applyCropToAll, true)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -422,10 +513,12 @@ internal fun OrganizeGroupedSheetContent(
     onGoToPage: (Int) -> Unit,
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
-    onRotate: (Int) -> Unit,
+    onRotateCcw: (Int) -> Unit,
+    onRotateCw: (Int) -> Unit,
     onDuplicate: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onInsertBlank: () -> Unit,
+    onInsertFromImage: () -> Unit,
     onResetPages: () -> Unit,
     onSplitRangeGroups: (expr: String, separateFiles: Boolean) -> Unit,
     onSplitEveryN: (chunkSize: Int) -> Unit,
@@ -450,34 +543,54 @@ internal fun OrganizeGroupedSheetContent(
     ) {
         Text("Organize PDF", style = MaterialTheme.typography.headlineSmall)
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf("Pages", "Split", "Merge").forEachIndexed { idx, label ->
-                SegmentedButton(
-                    selected = subTab == idx,
-                    onClick = { subTab = idx },
-                    enabled = idx != 1 || caps.canSplit,
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
-                ) {
-                    Text(label)
-                }
-            }
-        }
+        ExpressiveConnectedButtonGroup(
+            options = listOf("Pages", "Split", "Merge"),
+            selectedIndex = subTab,
+            onSelect = { subTab = it },
+            itemEnabled = { idx -> idx != 1 || caps.canSplit },
+        )
 
         when (subTab) {
             0 -> {
+                var addPageMenuExpanded by remember { mutableStateOf(false) }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    FilledTonalButton(
-                        onClick = onInsertBlank,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Blank Page")
+                    Box(modifier = Modifier.weight(1f)) {
+                        ExpressiveMorphingTonalButton(
+                            onClick = { addPageMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Page")
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        DropdownMenu(
+                            expanded = addPageMenuExpanded,
+                            onDismissRequest = { addPageMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Blank Page") },
+                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    addPageMenuExpanded = false
+                                    onInsertBlank()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("From Image") },
+                                leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    addPageMenuExpanded = false
+                                    onInsertFromImage()
+                                },
+                            )
+                        }
                     }
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = onResetPages,
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
                     ) {
@@ -492,52 +605,194 @@ internal fun OrganizeGroupedSheetContent(
                     )
                 }
                 state.organizerPages.forEachIndexed { idx, item ->
+                    val isSelected = idx == state.currentPageIndex
                     Card(
                         onClick = { onGoToPage(idx) },
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (idx == state.currentPageIndex) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            },
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             },
                         ),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (item.sourcePageIndex == -1) "Page ${idx + 1} (Blank)" else "Page ${idx + 1} (Orig #${item.sourcePageIndex + 1})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            },
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Page ${idx + 1}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = when {
+                                            !item.imagePath.isNullOrBlank() -> "Inserted image page"
+                                            item.sourcePageIndex == -1 -> "Blank page"
+                                            else -> "Original page #${item.sourcePageIndex + 1}"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 if (item.rotationDegrees != 0) {
-                                    Text("${item.rotationDegrees}° rotated", style = CleanScanMonoMetricStyle)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    ) {
+                                        Text(
+                                            text = "${item.rotationDegrees}°",
+                                            style = CleanScanMonoMetricStyle,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
                             }
-                            Row {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 if (caps.canReorderPages) {
-                                    IconButton(onClick = { onMoveUp(idx) }, enabled = idx > 0, modifier = Modifier.size(34.dp)) {
-                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(18.dp))
+                                    ExpressiveMorphingTonalIconButton(
+                                        onClick = { onMoveUp(idx) },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(38.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+                                            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
+                                        ),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.ArrowUpward,
+                                            contentDescription = "Move page up",
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
-                                    IconButton(
+                                    ExpressiveMorphingTonalIconButton(
                                         onClick = { onMoveDown(idx) },
                                         enabled = idx < state.organizerPages.lastIndex,
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(38.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+                                            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
+                                        ),
                                     ) {
-                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Down", modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Outlined.ArrowDownward,
+                                            contentDescription = "Move page down",
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                 }
-                                TextButton(onClick = { onRotate(idx) }) { Text("90°") }
-                                TextButton(onClick = { onDuplicate(idx) }) { Text("+1") }
+                                ExpressiveMorphingTonalButton(
+                                    onClick = { onRotateCcw(idx) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.RotateLeft,
+                                        contentDescription = "Rotate 90 degrees counter-clockwise",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("90°", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+                                ExpressiveMorphingTonalButton(
+                                    onClick = { onRotateCw(idx) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.RotateRight,
+                                        contentDescription = "Rotate 90 degrees clockwise",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("90°", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+                                ExpressiveMorphingTonalButton(
+                                    onClick = { onDuplicate(idx) },
+                                    modifier = Modifier
+                                        .width(44.dp)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                ) {
+                                    Text("+1", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
                                 if (caps.canDeletePage) {
-                                    IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(34.dp)) {
+                                    ExpressiveMorphingTonalIconButton(
+                                        onClick = { onRemove(idx) },
+                                        modifier = Modifier.size(38.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                        ),
+                                    ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
                                             contentDescription = "Delete page",
-                                            tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -587,7 +842,7 @@ internal fun OrganizeGroupedSheetContent(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Save each range as separate PDF", style = MaterialTheme.typography.titleSmall)
-                        Switch(checked = splitSeparateFiles, onCheckedChange = { splitSeparateFiles = it })
+                        ExpressiveSwitch(checked = splitSeparateFiles, onCheckedChange = { splitSeparateFiles = it })
                     }
                     ExpressivePrimaryButton(
                         text = "Split & Save",
@@ -708,39 +963,28 @@ internal fun ProtectGroupedSheetContent(
     ) {
         Text("Protect & Mark PDF", style = MaterialTheme.typography.headlineSmall)
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf("Redact", "Stamp", "Password").forEachIndexed { idx, label ->
-                SegmentedButton(
-                    selected = subTab == idx,
-                    onClick = { subTab = idx },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
-                ) {
-                    Text(label)
-                }
-            }
-        }
+        ExpressiveConnectedButtonGroup(
+            options = listOf("Redact", "Stamp", "Password"),
+            selectedIndex = subTab,
+            onSelect = { subTab = it },
+        )
 
         when (subTab) {
             0 -> {
                 PrivacyTrustBadge(text = "Irreversible Baking · Zero Gaussian Blur")
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = state.selectedRedactionMode == RedactionMode.SOLID_MASK,
-                        onClick = { onRedactionModeChange(RedactionMode.SOLID_MASK) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) { Text("Solid Mask") }
-                    SegmentedButton(
-                        selected = state.selectedRedactionMode == RedactionMode.MOSAIC,
-                        onClick = { onRedactionModeChange(RedactionMode.MOSAIC) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) { Text("Mosaic") }
-                }
+                ExpressiveConnectedButtonGroup(
+                    options = listOf("Solid Mask", "Mosaic"),
+                    selectedIndex = if (state.selectedRedactionMode == RedactionMode.SOLID_MASK) 0 else 1,
+                    onSelect = { idx ->
+                        onRedactionModeChange(if (idx == 0) RedactionMode.SOLID_MASK else RedactionMode.MOSAIC)
+                    },
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = onStartSelectTextRedact,
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                     ) { Text("Select Text") }
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = onStartDrawRedact,
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                     ) { Text("Draw Shape") }
@@ -768,7 +1012,7 @@ internal fun ProtectGroupedSheetContent(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Diagonal Watermark", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = state.flattenWatermarkEnabled, onCheckedChange = onWatermarkEnabled)
+                    ExpressiveSwitch(checked = state.flattenWatermarkEnabled, onCheckedChange = onWatermarkEnabled)
                 }
                 if (state.flattenWatermarkEnabled) {
                     OutlinedTextField(
@@ -783,10 +1027,10 @@ internal fun ProtectGroupedSheetContent(
                 Text("Corner Stamp", style = MaterialTheme.typography.titleMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(stamps) { stamp ->
-                        FilterChip(
+                        ExpressiveMorphingFilterChip(
                             selected = state.flattenStamp == stamp,
                             onClick = { onStampChange(stamp) },
-                            label = { Text(if (stamp.isEmpty()) "None" else stamp) },
+                            label = if (stamp.isEmpty()) "None" else stamp,
                         )
                     }
                 }
@@ -796,7 +1040,7 @@ internal fun ProtectGroupedSheetContent(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Add Page Numbers (Page 1 of N)", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = state.flattenAddPageNumbers, onCheckedChange = onPageNumbersChange)
+                    ExpressiveSwitch(checked = state.flattenAddPageNumbers, onCheckedChange = onPageNumbersChange)
                 }
 
                 // Conditional Metadata Inspector & Scrubber
@@ -830,13 +1074,12 @@ internal fun ProtectGroupedSheetContent(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    ExpressiveMorphingButton(
                         onClick = {
                             onLockWithPassword(lockPassword)
                             lockPassword = ""
                         },
                         enabled = lockPassword.length >= 3,
-                        shape = CircleShape,
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -865,14 +1108,16 @@ internal fun ProtectGroupedSheetContent(
 internal fun ConvertGroupedSheetContent(
     state: PdfStudioUiState,
     vaultEnabled: Boolean,
+    onCompressEnabledChange: (Boolean) -> Unit,
     onTargetKbChange: (Int) -> Unit,
     onGrayscaleChange: (Boolean) -> Unit,
+    onUpscaleEnabledChange: (Boolean) -> Unit,
+    onUpscaleFactorChange: (Float) -> Unit,
     onCompress: () -> Unit,
     onConvertToPdfA: () -> Unit,
     onMakeOcrReadableChange: (Boolean) -> Unit,
     onExportTextTxt: () -> Unit,
     onExportToImages: (PdfImageExportFormat) -> Unit,
-    onImagesToPdf: () -> Unit,
     onReadingModeChange: (ReadingMode) -> Unit,
     onOpenAnotherPdf: () -> Unit,
     onAddToVault: () -> Unit,
@@ -889,77 +1134,253 @@ internal fun ConvertGroupedSheetContent(
     ) {
         Text("Optimize, Convert & View", style = MaterialTheme.typography.headlineSmall)
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf("Optimize", "Convert", "View").forEachIndexed { idx, label ->
-                SegmentedButton(
-                    selected = subTab == idx,
-                    onClick = { subTab = idx },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
-                ) {
-                    Text(label)
-                }
-            }
-        }
+        ExpressiveConnectedButtonGroup(
+            options = listOf("Optimize", "Convert", "View"),
+            selectedIndex = subTab,
+            onSelect = { subTab = it },
+        )
 
         when (subTab) {
             0 -> {
-                val originalKb = ((state.metadata?.sizeBytes ?: 0L) / 1024L).toInt().coerceAtLeast(1)
-                val canCompressBelowOriginal = originalKb > 20
-                val maxTargetKb = (originalKb - 1).coerceAtLeast(16)
-                val minTargetKb = minOf(16, maxTargetKb)
-                val clampedTargetKb = state.targetCompressKb.coerceIn(minTargetKb, maxTargetKb)
+                val originalBytes = state.metadata?.sizeBytes ?: 0L
+                val originalKb = (originalBytes / 1024L).toInt().coerceAtLeast(1)
+                val maxSliderKb = PdfUpscaleBudgetCalculator.maxTargetSizeSliderKb(
+                    originalSizeBytes = originalBytes,
+                    pageCount = state.livePageCount.coerceAtLeast(1),
+                )
+                val minTargetKb = 16
+                val clampedTargetKb = state.targetCompressKb.coerceIn(minTargetKb, maxSliderKb)
+                val budget = state.upscaleBudget
+                val effectiveUpscaleOn = state.upscaleEnabled && budget.canUpscaleWithinLimit
+                val canCompressBelowOriginal = state.compressEnabled && clampedTargetKb < originalKb
 
-                if (canCompressBelowOriginal && state.targetCompressKb != clampedTargetKb) {
-                    androidx.compose.runtime.LaunchedEffect(maxTargetKb) {
+                if (state.targetCompressKb != clampedTargetKb) {
+                    androidx.compose.runtime.LaunchedEffect(clampedTargetKb) {
                         onTargetKbChange(clampedTargetKb)
                     }
                 }
 
-                Row(
+                // Target Max Size (Compress) card with enable/disable toggle
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (state.compressEnabled) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (state.compressEnabled) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Target Max Size", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = if (canCompressBelowOriginal) "<= $clampedTargetKb KB (Orig: $originalKb KB)" else "Orig: $originalKb KB",
-                        style = CleanScanMonoMetricStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (!canCompressBelowOriginal) {
-                    PrivacyTrustBadge(text = "Already minimal ($originalKb KB) — no further compression needed")
-                } else {
-                    Slider(
-                        value = clampedTargetKb.toFloat(),
-                        onValueChange = { onTargetKbChange(it.toInt().coerceIn(minTargetKb, maxTargetKb)) },
-                        valueRange = minTargetKb.toFloat()..maxTargetKb.toFloat(),
-                    )
-                    val presets = listOf(50, 100, 200, 300, 500, 1000).filter { it < originalKb }
-                    if (presets.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(presets) { kb ->
-                                FilterChip(
-                                    selected = clampedTargetKb == kb,
-                                    onClick = { onTargetKbChange(kb) },
-                                    label = { Text("$kb KB") },
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Target Max Size",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (state.compressEnabled) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                    },
                                 )
+                                Text(
+                                    text = if (state.compressEnabled) {
+                                        "<= $clampedTargetKb KB (Orig: $originalKb KB)"
+                                    } else {
+                                        "Disabled · No file size limit (Orig: $originalKb KB)"
+                                    },
+                                    style = CleanScanMonoMetricStyle,
+                                    color = if (state.compressEnabled) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    },
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = state.compressEnabled,
+                                onCheckedChange = onCompressEnabledChange,
+                            )
+                        }
+                        Slider(
+                            value = clampedTargetKb.toFloat(),
+                            onValueChange = { onTargetKbChange(it.toInt().coerceIn(minTargetKb, maxSliderKb)) },
+                            valueRange = minTargetKb.toFloat()..maxSliderKb.toFloat(),
+                            enabled = state.compressEnabled,
+                        )
+                        val rawPresets = listOf(100, 200, 500, 1000, 2000, 5000)
+                        val presets = rawPresets.filter { it in minTargetKb..maxSliderKb }
+                        if (presets.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(presets) { kb ->
+                                    val label = if (kb >= 1000 && kb % 1000 == 0) "${kb / 1000} MB" else "$kb KB"
+                                    ExpressiveMorphingFilterChip(
+                                        selected = state.compressEnabled && clampedTargetKb == kb,
+                                        onClick = { onTargetKbChange(kb) },
+                                        enabled = state.compressEnabled,
+                                        label = label,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                // Upscale PDF card — unconstrained when compression is OFF, strictly coupled when compression is ON
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (budget.canUpscaleWithinLimit) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (effectiveUpscaleOn) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Upscale PDF",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (budget.canUpscaleWithinLimit) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                    },
+                                )
+                                Text(
+                                    text = if (state.compressEnabled) {
+                                        "Enhance resolution & sharpness within max size"
+                                    } else {
+                                        "Enhance resolution & sharpness (unconstrained)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (budget.canUpscaleWithinLimit) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    },
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = effectiveUpscaleOn,
+                                onCheckedChange = onUpscaleEnabledChange,
+                                enabled = budget.canUpscaleWithinLimit,
+                            )
+                        }
+
+                        val sliderValue = if (budget.canUpscaleWithinLimit) {
+                            state.upscaleFactor.coerceIn(
+                                PdfUpscaleBudgetCalculator.MIN_UPSCALE_FACTOR,
+                                PdfUpscaleBudgetCalculator.MAX_UPSCALE_FACTOR,
+                            )
+                        } else {
+                            PdfUpscaleBudgetCalculator.MIN_UPSCALE_FACTOR
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Upscale Quality",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (effectiveUpscaleOn) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                },
+                            )
+                            Text(
+                                text = when {
+                                    !budget.canUpscaleWithinLimit -> "Exceeds $clampedTargetKb KB limit"
+                                    !state.compressEnabled -> {
+                                        val eff = String.format(java.util.Locale.US, "%.2fx", budget.effectiveUpscaleFactor)
+                                        "$eff (No limit)"
+                                    }
+                                    else -> {
+                                        val eff = String.format(java.util.Locale.US, "%.2fx", budget.effectiveUpscaleFactor)
+                                        val cap = String.format(java.util.Locale.US, "%.2fx", budget.maxAllowedUpscaleFactor)
+                                        "$eff (Max $cap)"
+                                    }
+                                },
+                                style = CleanScanMonoMetricStyle,
+                                color = if (!budget.canUpscaleWithinLimit) {
+                                    MaterialTheme.colorScheme.error
+                                } else if (effectiveUpscaleOn) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        Slider(
+                            value = sliderValue,
+                            onValueChange = { onUpscaleFactorChange(it) },
+                            valueRange = PdfUpscaleBudgetCalculator.MIN_UPSCALE_FACTOR..PdfUpscaleBudgetCalculator.MAX_UPSCALE_FACTOR,
+                            enabled = effectiveUpscaleOn,
+                        )
+                        Text(
+                            text = budget.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (!budget.canUpscaleWithinLimit || budget.isCappedByTargetSize) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Grayscale (Ink Saver)", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = state.compressGrayscale, onCheckedChange = onGrayscaleChange)
+                    ExpressiveSwitch(checked = state.compressGrayscale, onCheckedChange = onGrayscaleChange)
+                }
+                val actionEnabled = effectiveUpscaleOn || canCompressBelowOriginal || state.compressGrayscale
+                val actionLabel = when {
+                    effectiveUpscaleOn && state.compressEnabled -> "Upscale & Compress PDF Copy"
+                    effectiveUpscaleOn -> "Upscale PDF Copy"
+                    state.compressEnabled -> "Compress PDF Copy"
+                    state.compressGrayscale -> "Save Grayscale PDF Copy"
+                    else -> "Enable Compress, Upscale, or Grayscale"
                 }
                 ExpressivePrimaryButton(
-                    text = "Compress PDF Copy",
+                    text = actionLabel,
                     onClick = onCompress,
-                    enabled = canCompressBelowOriginal,
+                    enabled = actionEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1003,7 +1424,7 @@ internal fun ConvertGroupedSheetContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = state.makeOcrReadable, onCheckedChange = onMakeOcrReadableChange)
+                    ExpressiveSwitch(checked = state.makeOcrReadable, onCheckedChange = onMakeOcrReadableChange)
                 }
                 var selectedImageFormat by rememberSaveable { mutableStateOf(PdfImageExportFormat.PNG) }
                 Surface(
@@ -1016,21 +1437,12 @@ internal fun ConvertGroupedSheetContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("Export Pages as Images", style = MaterialTheme.typography.titleMedium)
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            PdfImageExportFormat.entries.forEachIndexed { idx, fmt ->
-                                SegmentedButton(
-                                    selected = selectedImageFormat == fmt,
-                                    onClick = { selectedImageFormat = fmt },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = idx,
-                                        count = PdfImageExportFormat.entries.size,
-                                    ),
-                                ) {
-                                    Text(fmt.label)
-                                }
-                            }
-                        }
-                        FilledTonalButton(
+                        ExpressiveConnectedButtonGroup(
+                            options = PdfImageExportFormat.entries.map { it.label },
+                            selectedIndex = PdfImageExportFormat.entries.indexOf(selectedImageFormat),
+                            onSelect = { idx -> selectedImageFormat = PdfImageExportFormat.entries[idx] },
+                        )
+                        ExpressiveMorphingTonalButton(
                             onClick = { onExportToImages(selectedImageFormat) },
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                         ) {
@@ -1040,35 +1452,15 @@ internal fun ConvertGroupedSheetContent(
                         }
                     }
                 }
-                FilledTonalButton(
-                    onClick = onImagesToPdf,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Create New PDF from Gallery Images")
-                }
             }
             else -> {
                 Text("Reading Mode", style = MaterialTheme.typography.titleMedium)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ReadingMode.entries.forEachIndexed { idx, mode ->
-                        SegmentedButton(
-                            selected = state.readingMode == mode,
-                            onClick = { onReadingModeChange(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = ReadingMode.entries.size),
-                        ) {
-                            Text(
-                                when (mode) {
-                                    ReadingMode.LIGHT -> "Light"
-                                    ReadingMode.SEPIA -> "Sepia"
-                                    ReadingMode.NIGHT_INVERT -> "Night"
-                                },
-                            )
-                        }
-                    }
-                }
-                FilledTonalButton(
+                ExpressiveConnectedButtonGroup(
+                    options = listOf("Light", "Sepia", "Night"),
+                    selectedIndex = ReadingMode.entries.indexOf(state.readingMode),
+                    onSelect = { idx -> onReadingModeChange(ReadingMode.entries[idx]) },
+                )
+                ExpressiveMorphingTonalButton(
                     onClick = onOpenAnotherPdf,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 ) {
@@ -1076,10 +1468,9 @@ internal fun ConvertGroupedSheetContent(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Open Another PDF")
                 }
-                Button(
+                ExpressiveMorphingButton(
                     onClick = onAddToVault,
                     enabled = vaultEnabled,
-                    shape = CircleShape,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1141,15 +1532,17 @@ internal fun OperationResultContinuationSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        FilledTonalButton(
+                        ExpressiveMorphingTonalButton(
                             onClick = { onOpenOutput(output.filePath) },
                             modifier = Modifier.weight(1f),
                         ) { Text("Open") }
-                        FilledTonalButton(
+                        ExpressiveMorphingTonalButton(
                             onClick = { onSaveCopyToDevice(output) },
                             modifier = Modifier.weight(1f),
                         ) { Text("Save Copy") }
-                        TextButton(onClick = { onShareOutput(output.filePath) }) { Text("Share") }
+                        ExpressiveMorphingTonalButton(
+                            onClick = { onShareOutput(output.filePath) },
+                        ) { Text("Share") }
                     }
                 }
             }
@@ -1203,25 +1596,21 @@ internal fun AddOrEditTextDialog(
                 Slider(value = sizeSp, onValueChange = { sizeSp = it }, valueRange = 10f..44f)
 
                 Text("Font", style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    PdfFontFamily.entries.forEachIndexed { idx, ff ->
-                        SegmentedButton(
-                            selected = font == ff,
-                            onClick = { font = ff },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = PdfFontFamily.entries.size),
-                        ) {
-                            Text(ff.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
+                ExpressiveConnectedButtonGroup(
+                    options = PdfFontFamily.entries.map {
+                        it.name.lowercase().replaceFirstChar { c -> c.uppercase() }
+                    },
+                    selectedIndex = PdfFontFamily.entries.indexOf(font),
+                    onSelect = { idx -> font = PdfFontFamily.entries[idx] },
+                )
 
                 Text("Color", style = MaterialTheme.typography.labelLarge)
                 ColorSwatchRow(selectedArgb = colorArgb, onSelect = { colorArgb = it })
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { ExpressiveMorphingTonalButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
-            FilledTonalButton(
+            ExpressiveMorphingButton(
                 onClick = { onConfirm(text, sizeSp, colorArgb, font) },
                 enabled = text.isNotBlank(),
             ) {
@@ -1245,25 +1634,11 @@ internal fun AddShapeDialog(
         title = { Text("Add Shape") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    PdfShapeKind.entries.forEachIndexed { idx, sk ->
-                        SegmentedButton(
-                            selected = kind == sk,
-                            onClick = { kind = sk },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = PdfShapeKind.entries.size),
-                        ) {
-                            Text(
-                                when (sk) {
-                                    PdfShapeKind.RECTANGLE -> "Rect"
-                                    PdfShapeKind.CIRCLE -> "Oval"
-                                    PdfShapeKind.LINE -> "Line"
-                                    PdfShapeKind.ARROW -> "Arrow"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                }
+                ExpressiveConnectedButtonGroup(
+                    options = listOf("Rect", "Oval", "Line", "Arrow"),
+                    selectedIndex = PdfShapeKind.entries.indexOf(kind),
+                    onSelect = { idx -> kind = PdfShapeKind.entries[idx] },
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1275,9 +1650,9 @@ internal fun AddShapeDialog(
                 ColorSwatchRow(selectedArgb = colorArgb, onSelect = { colorArgb = it })
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { ExpressiveMorphingTonalButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
-            FilledTonalButton(onClick = { onConfirm(kind, colorArgb, strokePx) }) {
+            ExpressiveMorphingButton(onClick = { onConfirm(kind, colorArgb, strokePx) }) {
                 Text("Add Shape")
             }
         },
@@ -1287,53 +1662,570 @@ internal fun AddShapeDialog(
 @Composable
 internal fun SignaturePadDialog(
     outputDir: File,
+    pageCount: Int,
+    presets: List<SignaturePreset>,
+    onSavePreset: (name: String, pngBytes: ByteArray, onResult: (Result<SignaturePreset>) -> Unit) -> Unit,
+    onLoadPreset: (presetId: String, onLoaded: (ByteArray?) -> Unit) -> Unit,
+    onDeletePreset: (presetId: String) -> Unit,
     onDismiss: () -> Unit,
-    onSignatureSaved: (pngPath: String) -> Unit,
+    onSignatureSaved: (pngPath: String, applyToAllPages: Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var inkColorArgb by remember { mutableStateOf(0xFF111111L) }
-    var padWidth by remember { mutableFloatStateOf(600f) }
-    var padHeight by remember { mutableFloatStateOf(280f) }
+    var padWidth by remember { mutableFloatStateOf(720f) }
+    var padHeight by remember { mutableFloatStateOf(360f) }
 
-    AlertDialog(
+    // Imported / Preset image state (strictly max 1 image on the sign canvas)
+    var canvasImage by remember { mutableStateOf<Bitmap?>(null) }
+    var loadedImageName by remember { mutableStateOf<String?>(null) }
+    var cropLeft by remember { mutableFloatStateOf(0f) }
+    var cropTop by remember { mutableFloatStateOf(0f) }
+    var cropRight by remember { mutableFloatStateOf(1f) }
+    var cropBottom by remember { mutableFloatStateOf(1f) }
+    var imgOffsetX by remember { mutableFloatStateOf(0f) } // normalized fraction of canvas width
+    var imgOffsetY by remember { mutableFloatStateOf(0f) } // normalized fraction of canvas height
+    var imgScale by remember { mutableFloatStateOf(0.88f) }
+    var canvasMode by remember { mutableIntStateOf(0) } // 0 = Crop & Move, 1 = Draw (when image loaded)
+
+    var presetsExpanded by remember { mutableStateOf(false) }
+    var applyToAllPages by remember { mutableStateOf(false) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNameInput by remember { mutableStateOf("") }
+    var presetSaveError by remember { mutableStateOf<String?>(null) }
+
+    fun resetImageConfig() {
+        cropLeft = 0f
+        cropTop = 0f
+        cropRight = 1f
+        cropBottom = 1f
+        imgOffsetX = 0f
+        imgOffsetY = 0f
+        imgScale = 0.88f
+    }
+
+    fun decodeDownsampledBytes(bytes: ByteArray, maxDim: Int = 1200): Bitmap? = runCatching {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        var sample = 1
+        while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) sample *= 2
+        val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decOpts)
+    }.getOrNull()
+
+    fun computeImageDisplayRect(img: Bitmap, cw: Float, ch: Float): AndroidRectF {
+        val baseScale = minOf(cw / img.width.coerceAtLeast(1).toFloat(), ch / img.height.coerceAtLeast(1).toFloat())
+        val drawW = img.width * baseScale * imgScale
+        val drawH = img.height * baseScale * imgScale
+        val cx = cw / 2f + imgOffsetX * cw
+        val cy = ch / 2f + imgOffsetY * ch
+        return AndroidRectF(cx - drawW / 2f, cy - drawH / 2f, cx + drawW / 2f, cy + drawH / 2f)
+    }
+
+    fun renderCompositeSignaturePngBytes(): ByteArray? {
+        val img = canvasImage
+        if (img == null && strokes.isEmpty()) return null
+        val safeW = padWidth.coerceAtLeast(1f)
+        val safeH = padHeight.coerceAtLeast(1f)
+        val bmpW = 960
+        val bmpH = (960f * (safeH / safeW)).roundToInt().coerceIn(320, 640)
+        val outBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(outBmp)
+        val sx = bmpW / safeW
+        val sy = bmpH / safeH
+
+        if (img != null) {
+            val rect = computeImageDisplayRect(img, safeW, safeH)
+            val srcLeft = (cropLeft * img.width).roundToInt().coerceIn(0, img.width - 1)
+            val srcTop = (cropTop * img.height).roundToInt().coerceIn(0, img.height - 1)
+            val srcRight = (cropRight * img.width).roundToInt().coerceIn(srcLeft + 1, img.width)
+            val srcBottom = (cropBottom * img.height).roundToInt().coerceIn(srcTop + 1, img.height)
+            val srcRect = AndroidRect(srcLeft, srcTop, srcRight, srcBottom)
+
+            val dstLeft = (rect.left + cropLeft * rect.width()) * sx
+            val dstTop = (rect.top + cropTop * rect.height()) * sy
+            val dstRight = (rect.left + cropRight * rect.width()) * sx
+            val dstBottom = (rect.top + cropBottom * rect.height()) * sy
+            val dstRect = AndroidRectF(dstLeft, dstTop, dstRight, dstBottom)
+
+            val bmpPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(img, srcRect, dstRect, bmpPaint)
+        }
+
+        if (strokes.isNotEmpty()) {
+            val inkPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                color = inkColorArgb.toInt()
+                style = AndroidPaint.Style.STROKE
+                strokeWidth = 10f
+                strokeCap = AndroidPaint.Cap.ROUND
+                strokeJoin = AndroidPaint.Join.ROUND
+            }
+            strokes.forEach { pts ->
+                if (pts.size >= 2) {
+                    val p = AndroidPath().apply {
+                        moveTo(pts.first().x * sx, pts.first().y * sy)
+                        for (i in 1 until pts.size) lineTo(pts[i].x * sx, pts[i].y * sy)
+                    }
+                    canvas.drawPath(p, inkPaint)
+                }
+            }
+        }
+
+        val bytes = ByteArrayOutputStream().use { baos ->
+            outBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            baos.toByteArray()
+        }
+        outBmp.recycle()
+        return bytes
+    }
+
+    val importSigImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val displayName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Signature_Image.png"
+
+        val decoded = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()?.let { decodeDownsampledBytes(it) }
+
+        if (decoded != null) {
+            canvasImage = decoded
+            loadedImageName = displayName
+            resetImageConfig()
+            canvasMode = 0 // Crop & Move immediately active
+        } else {
+            Toast.makeText(context, "Could not decode image", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val hasCanvasContent = canvasImage != null || strokes.isNotEmpty()
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sign PDF") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Draw your signature below. It will be placed as a transparent overlay you can drag & resize.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        // Protect signature canvas window from screenshots/Recents thumbnails
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Sign PDF", style = MaterialTheme.typography.headlineSmall)
+                    PrivacyTrustBadge(text = "AES-256 Encrypted")
+                }
+
+                // 1. VERY TOP: Use from Presets expandable menu (isolated encrypted signature presets)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { presetsExpanded = !presetsExpanded }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Shield,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Use from Presets (${presets.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (presetsExpanded) {
+                                    Icons.Outlined.KeyboardArrowUp
+                                } else {
+                                    Icons.Outlined.KeyboardArrowDown
+                                },
+                                contentDescription = if (presetsExpanded) "Collapse presets" else "Expand presets",
+                            )
+                        }
+
+                        AnimatedVisibility(visible = presetsExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (presets.isEmpty()) {
+                                    Text(
+                                        text = "No saved presets yet. Draw or import a signature, then tap Save as Preset below.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                    )
+                                } else {
+                                    presets.forEach { preset ->
+                                        Surface(
+                                            onClick = {
+                                                onLoadPreset(preset.id) { bytes ->
+                                                    val decoded = bytes?.let { decodeDownsampledBytes(it) }
+                                                    if (decoded != null) {
+                                                        // Clicking a preset strictly overrides current canvas content
+                                                        strokes.clear()
+                                                        currentStroke = emptyList()
+                                                        canvasImage = decoded
+                                                        loadedImageName = "${preset.name} (Preset)"
+                                                        resetImageConfig()
+                                                        canvasMode = 0
+                                                        presetsExpanded = false
+                                                    } else {
+                                                        Toast.makeText(context, "Could not decrypt preset", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.Draw,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = preset.name,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                ExpressiveMorphingTonalIconButton(
+                                                    onClick = { onDeletePreset(preset.id) },
+                                                    modifier = Modifier.size(32.dp),
+                                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                    ),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.DeleteOutline,
+                                                        contentDescription = "Delete preset ${preset.name}",
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Add Signature Image above the canvas (strictly limited to 1 image)
+                ExpressiveMorphingTonalButton(
+                    onClick = { importSigImageLauncher.launch(arrayOf("image/*")) },
+                    enabled = canvasImage == null,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+                ) {
+                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (canvasImage == null) "Add Signature Image" else "1 Signature Image Loaded")
+                }
+
+                // Imported image file name + Reset & Delete actions directly below the option
+                if (canvasImage != null && loadedImageName != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Image,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = loadedImageName.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ExpressiveMorphingTonalButton(
+                                onClick = { resetImageConfig() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) {
+                                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Reset", style = MaterialTheme.typography.labelMedium)
+                            }
+                            ExpressiveMorphingTonalIconButton(
+                                onClick = {
+                                    canvasImage = null
+                                    loadedImageName = null
+                                    resetImageConfig()
+                                    canvasMode = 1
+                                },
+                                modifier = Modifier.size(34.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete signature image",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Mode switcher: Crop & Move vs Draw
+                    ExpressiveConnectedButtonGroup(
+                        options = listOf("Crop & Move", "Draw Ink"),
+                        selectedIndex = canvasMode,
+                        onSelect = { canvasMode = it },
+                    )
+                }
+
+                // 3. Unified Sign Canvas: Interactive Crop Grid + Drag Move + Freehand Draw
+                var dragTarget by remember { mutableIntStateOf(0) } // 1=TL,2=TR,3=BL,4=BR,5=T,6=B,7=L,8=R,9=MOVE
+                val isCropMoveActive = canvasImage != null && canvasMode == 0
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color.White)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                        .pointerInput(Unit) {
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        .onSizeChanged { sz ->
+                            padWidth = sz.width.toFloat().coerceAtLeast(1f)
+                            padHeight = sz.height.toFloat().coerceAtLeast(1f)
+                        }
+                        .pointerInput(isCropMoveActive, canvasImage) {
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    padWidth = size.width.toFloat().coerceAtLeast(1f)
-                                    padHeight = size.height.toFloat().coerceAtLeast(1f)
-                                    currentStroke = listOf(offset)
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val img = canvasImage
+                                    if (isCropMoveActive && img != null) {
+                                        val rect = computeImageDisplayRect(img, w, h)
+                                        val cl = rect.left + cropLeft * rect.width()
+                                        val ct = rect.top + cropTop * rect.height()
+                                        val cr = rect.left + cropRight * rect.width()
+                                        val cb = rect.top + cropBottom * rect.height()
+                                        val hit = 52f
+                                        dragTarget = when {
+                                            kotlin.math.hypot((offset.x - cl).toDouble(), (offset.y - ct).toDouble()) < hit -> 1
+                                            kotlin.math.hypot((offset.x - cr).toDouble(), (offset.y - ct).toDouble()) < hit -> 2
+                                            kotlin.math.hypot((offset.x - cl).toDouble(), (offset.y - cb).toDouble()) < hit -> 3
+                                            kotlin.math.hypot((offset.x - cr).toDouble(), (offset.y - cb).toDouble()) < hit -> 4
+                                            kotlin.math.abs(offset.y - ct) < hit && offset.x in cl..cr -> 5
+                                            kotlin.math.abs(offset.y - cb) < hit && offset.x in cl..cr -> 6
+                                            kotlin.math.abs(offset.x - cl) < hit && offset.y in ct..cb -> 7
+                                            kotlin.math.abs(offset.x - cr) < hit && offset.y in ct..cb -> 8
+                                            offset.x in cl..cr && offset.y in ct..cb -> 9
+                                            else -> 9
+                                        }
+                                    } else {
+                                        currentStroke = listOf(offset)
+                                    }
                                 },
-                                onDrag = { change, _ ->
-                                    currentStroke = currentStroke + change.position
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val img = canvasImage
+                                    if (isCropMoveActive && img != null) {
+                                        val rect = computeImageDisplayRect(img, w, h)
+                                        val rw = rect.width().coerceAtLeast(1f)
+                                        val rh = rect.height().coerceAtLeast(1f)
+                                        val dxImg = dragAmount.x / rw
+                                        val dyImg = dragAmount.y / rh
+                                        val minGap = 0.14f
+                                        when (dragTarget) {
+                                            1 -> {
+                                                cropLeft = (cropLeft + dxImg).coerceIn(0f, cropRight - minGap)
+                                                cropTop = (cropTop + dyImg).coerceIn(0f, cropBottom - minGap)
+                                            }
+                                            2 -> {
+                                                cropRight = (cropRight + dxImg).coerceIn(cropLeft + minGap, 1f)
+                                                cropTop = (cropTop + dyImg).coerceIn(0f, cropBottom - minGap)
+                                            }
+                                            3 -> {
+                                                cropLeft = (cropLeft + dxImg).coerceIn(0f, cropRight - minGap)
+                                                cropBottom = (cropBottom + dyImg).coerceIn(cropTop + minGap, 1f)
+                                            }
+                                            4 -> {
+                                                cropRight = (cropRight + dxImg).coerceIn(cropLeft + minGap, 1f)
+                                                cropBottom = (cropBottom + dyImg).coerceIn(cropTop + minGap, 1f)
+                                            }
+                                            5 -> cropTop = (cropTop + dyImg).coerceIn(0f, cropBottom - minGap)
+                                            6 -> cropBottom = (cropBottom + dyImg).coerceIn(cropTop + minGap, 1f)
+                                            7 -> cropLeft = (cropLeft + dxImg).coerceIn(0f, cropRight - minGap)
+                                            8 -> cropRight = (cropRight + dxImg).coerceIn(cropLeft + minGap, 1f)
+                                            9 -> {
+                                                imgOffsetX = (imgOffsetX + dragAmount.x / w).coerceIn(-0.45f, 0.45f)
+                                                imgOffsetY = (imgOffsetY + dragAmount.y / h).coerceIn(-0.45f, 0.45f)
+                                            }
+                                        }
+                                    } else {
+                                        currentStroke = currentStroke + change.position
+                                    }
                                 },
                                 onDragEnd = {
-                                    if (currentStroke.size >= 2) {
-                                        strokes.add(currentStroke)
+                                    if (isCropMoveActive) {
+                                        dragTarget = 0
+                                    } else {
+                                        if (currentStroke.size >= 2) strokes.add(currentStroke)
+                                        currentStroke = emptyList()
                                     }
+                                },
+                                onDragCancel = {
+                                    dragTarget = 0
                                     currentStroke = emptyList()
                                 },
-                                onDragCancel = { currentStroke = emptyList() },
                             )
                         },
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
+                        val img = canvasImage
+                        if (img != null) {
+                            val imgBmp = img.asImageBitmap()
+                            val rect = computeImageDisplayRect(img, size.width, size.height)
+                            if (isCropMoveActive) {
+                                // Show full image with gallery-style crop veil, rule-of-thirds grid & corner brackets
+                                drawImage(
+                                    image = imgBmp,
+                                    dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
+                                    dstSize = IntSize(
+                                        rect.width().roundToInt().coerceAtLeast(1),
+                                        rect.height().roundToInt().coerceAtLeast(1),
+                                    ),
+                                )
+                                val cl = rect.left + cropLeft * rect.width()
+                                val ct = rect.top + cropTop * rect.height()
+                                val cr = rect.left + cropRight * rect.width()
+                                val cb = rect.top + cropBottom * rect.height()
+                                val cw = (cr - cl).coerceAtLeast(1f)
+                                val ch = (cb - ct).coerceAtLeast(1f)
+
+                                val veil = Color.Black.copy(alpha = 0.42f)
+                                drawRect(veil, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, ct.coerceAtLeast(0f)))
+                                drawRect(veil, Offset(0f, cb), androidx.compose.ui.geometry.Size(size.width, (size.height - cb).coerceAtLeast(0f)))
+                                drawRect(veil, Offset(0f, ct), androidx.compose.ui.geometry.Size(cl.coerceAtLeast(0f), ch))
+                                drawRect(veil, Offset(cr, ct), androidx.compose.ui.geometry.Size((size.width - cr).coerceAtLeast(0f), ch))
+
+                                // Rule-of-thirds crop gridlines
+                                val gridColor = primaryColor.copy(alpha = 0.55f)
+                                for (k in 1..2) {
+                                    val gx = cl + cw * (k / 3f)
+                                    val gy = ct + ch * (k / 3f)
+                                    drawLine(gridColor, Offset(gx, ct), Offset(gx, cb), strokeWidth = 1.5f)
+                                    drawLine(gridColor, Offset(cl, gy), Offset(cr, gy), strokeWidth = 1.5f)
+                                }
+
+                                // Crop border & corner L-brackets
+                                drawRect(primaryColor, Offset(cl, ct), androidx.compose.ui.geometry.Size(cw, ch), style = Stroke(3f))
+                                val arm = 22f
+                                val thick = 6.5f
+                                drawLine(primaryColor, Offset(cl, ct), Offset(cl + arm, ct), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cl, ct), Offset(cl, ct + arm), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cr, ct), Offset(cr - arm, ct), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cr, ct), Offset(cr, ct + arm), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cl, cb), Offset(cl + arm, cb), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cl, cb), Offset(cl, cb - arm), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cr, cb), Offset(cr - arm, cb), strokeWidth = thick, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cr, cb), Offset(cr, cb - arm), strokeWidth = thick, cap = StrokeCap.Round)
+
+                                // Edge midpoint drag bars
+                                val midBar = 16f
+                                drawLine(primaryColor, Offset(cl + cw / 2f - midBar / 2f, ct), Offset(cl + cw / 2f + midBar / 2f, ct), strokeWidth = 5.5f, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cl + cw / 2f - midBar / 2f, cb), Offset(cl + cw / 2f + midBar / 2f, cb), strokeWidth = 5.5f, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cl, ct + ch / 2f - midBar / 2f), Offset(cl, ct + ch / 2f + midBar / 2f), strokeWidth = 5.5f, cap = StrokeCap.Round)
+                                drawLine(primaryColor, Offset(cr, ct + ch / 2f - midBar / 2f), Offset(cr, ct + ch / 2f + midBar / 2f), strokeWidth = 5.5f, cap = StrokeCap.Round)
+                            } else {
+                                // Draw mode: render only the cropped region cleanly in its positioned spot
+                                val srcL = (cropLeft * img.width).roundToInt().coerceIn(0, img.width - 1)
+                                val srcT = (cropTop * img.height).roundToInt().coerceIn(0, img.height - 1)
+                                val srcR = (cropRight * img.width).roundToInt().coerceIn(srcL + 1, img.width)
+                                val srcB = (cropBottom * img.height).roundToInt().coerceIn(srcT + 1, img.height)
+                                val dstL = rect.left + cropLeft * rect.width()
+                                val dstT = rect.top + cropTop * rect.height()
+                                val dstW = (cropRight - cropLeft) * rect.width()
+                                val dstH = (cropBottom - cropTop) * rect.height()
+                                drawImage(
+                                    image = imgBmp,
+                                    srcOffset = IntOffset(srcL, srcT),
+                                    srcSize = IntSize(srcR - srcL, srcB - srcT),
+                                    dstOffset = IntOffset(dstL.roundToInt(), dstT.roundToInt()),
+                                    dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1)),
+                                )
+                            }
+                        }
+
+                        // Drawn ink strokes
                         val inkColor = Color(inkColorArgb)
                         (strokes + listOf(currentStroke)).forEach { pts ->
                             if (pts.size >= 2) {
@@ -1349,7 +2241,41 @@ internal fun SignaturePadDialog(
                             }
                         }
                     }
+
+                    if (!hasCanvasContent) {
+                        Text(
+                            text = "Draw your signature here or add an image above",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
                 }
+
+                // Image Scale slider when Crop & Move is active
+                if (isCropMoveActive) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Size", style = MaterialTheme.typography.labelLarge)
+                        Slider(
+                            value = imgScale,
+                            onValueChange = { imgScale = it },
+                            valueRange = 0.35f..1.45f,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("${(imgScale * 100).roundToInt()}%", style = CleanScanMonoMetricStyle)
+                    }
+                    Text(
+                        text = "Drag corners/edges to crop · Drag inside grid to move on canvas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                // 4. Ink Color Selection + Clear Ink
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1360,50 +2286,163 @@ internal fun SignaturePadDialog(
                         selectedArgb = inkColorArgb,
                         onSelect = { inkColorArgb = it },
                     )
-                    TextButton(onClick = { strokes.clear() }) { Text("Clear") }
+                    ExpressiveMorphingTonalButton(
+                        onClick = { strokes.clear() },
+                        enabled = strokes.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp),
+                    ) {
+                        Text("Clear Ink", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                // 5. Below Canvas & Color Selection: Apply on all pages toggle
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = "Apply on all pages",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (pageCount > 1) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                },
+                            )
+                            Text(
+                                text = if (pageCount > 1) {
+                                    "Places this signature across all $pageCount pages"
+                                } else {
+                                    "Current document has 1 page"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        ExpressiveSwitch(
+                            checked = applyToAllPages && pageCount > 1,
+                            onCheckedChange = { applyToAllPages = it },
+                            enabled = pageCount > 1,
+                        )
+                    }
+                }
+
+                // 6. Save Signature securely as a named Preset
+                ExpressiveMorphingTonalButton(
+                    onClick = {
+                        presetNameInput = ""
+                        presetSaveError = null
+                        showSavePresetDialog = true
+                    },
+                    enabled = hasCanvasContent,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+                ) {
+                    Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Save Signature as Preset")
+                }
+
+                // 7. Footer: Cancel + Place Signature (both filled M3E morphing buttons)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ExpressiveMorphingTonalButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Cancel")
+                    }
+                    ExpressiveMorphingButton(
+                        onClick = {
+                            val bytes = renderCompositeSignaturePngBytes() ?: return@ExpressiveMorphingButton
+                            outputDir.mkdirs()
+                            val file = File(outputDir, "sig_${System.currentTimeMillis()}.png")
+                            FileOutputStream(file).use { out -> out.write(bytes) }
+                            onSignatureSaved(file.absolutePath, applyToAllPages && pageCount > 1)
+                        },
+                        enabled = hasCanvasContent,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Place Signature")
+                    }
                 }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = {
-            FilledTonalButton(
-                onClick = {
-                    val bmpW = 720
-                    val bmpH = (720 * (padHeight / padWidth.coerceAtLeast(1f))).toInt().coerceIn(220, 480)
-                    val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                    val canvas = AndroidCanvas(bmp)
-                    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                        color = inkColorArgb.toInt()
-                        style = AndroidPaint.Style.STROKE
-                        strokeWidth = 10f
-                        strokeCap = AndroidPaint.Cap.ROUND
-                        strokeJoin = AndroidPaint.Join.ROUND
-                    }
-                    val sx = bmpW / padWidth.coerceAtLeast(1f)
-                    val sy = bmpH / padHeight.coerceAtLeast(1f)
-                    strokes.forEach { pts ->
-                        if (pts.size >= 2) {
-                            val p = AndroidPath().apply {
-                                moveTo(pts.first().x * sx, pts.first().y * sy)
-                                for (i in 1 until pts.size) lineTo(pts[i].x * sx, pts[i].y * sy)
+        }
+    }
+
+    // Save Preset Name Dialog — strictly rejects existing/duplicate names
+    if (showSavePresetDialog) {
+        val validation = remember(presetNameInput, presets) {
+            SignaturePresetValidator.validateName(presetNameInput, presets)
+        }
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            title = { Text("Save Signature Preset") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Encrypted on this device with Android Keystore AES-256-GCM. Existing preset names cannot be reused.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = presetNameInput,
+                        onValueChange = {
+                            presetNameInput = it
+                            presetSaveError = null
+                        },
+                        label = { Text("Preset name") },
+                        placeholder = { Text("e.g. Official Signature") },
+                        isError = presetSaveError != null || (presetNameInput.isNotEmpty() && validation is SignaturePresetNameValidation.Invalid),
+                        supportingText = {
+                            val msg = presetSaveError
+                                ?: (validation as? SignaturePresetNameValidation.Invalid)?.reason?.takeIf { presetNameInput.isNotEmpty() }
+                            if (msg != null) {
+                                Text(msg)
                             }
-                            canvas.drawPath(p, paint)
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                ExpressiveMorphingTonalButton(onClick = { showSavePresetDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                ExpressiveMorphingButton(
+                    onClick = {
+                        val valid = validation as? SignaturePresetNameValidation.Valid ?: return@ExpressiveMorphingButton
+                        val bytes = renderCompositeSignaturePngBytes() ?: return@ExpressiveMorphingButton
+                        onSavePreset(valid.normalizedName, bytes) { result ->
+                            result.onSuccess {
+                                showSavePresetDialog = false
+                                Toast.makeText(context, "Signature preset saved securely", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                presetSaveError = err.message ?: "Could not save preset"
+                            }
                         }
-                    }
-                    outputDir.mkdirs()
-                    val file = File(outputDir, "sig_${System.currentTimeMillis()}.png")
-                    FileOutputStream(file).use { out ->
-                        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    }
-                    bmp.recycle()
-                    onSignatureSaved(file.absolutePath)
-                },
-                enabled = strokes.isNotEmpty(),
-            ) {
-                Text("Place Signature")
-            }
-        },
-    )
+                    },
+                    enabled = validation is SignaturePresetNameValidation.Valid,
+                ) {
+                    Text("Save Preset")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1463,11 +2502,11 @@ internal fun TextExportSaveDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            ExpressiveMorphingTonalButton(onClick = onDismiss) { Text("Cancel") }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
+                ExpressiveMorphingTonalButton(
                     onClick = {
                         val clean = fileName.trim().removeSuffix(".txt").ifBlank { "CleanScan_Text" }
                         onShareText("$clean.txt")
@@ -1475,7 +2514,7 @@ internal fun TextExportSaveDialog(
                 ) {
                     Text("Share")
                 }
-                Button(
+                ExpressiveMorphingButton(
                     onClick = {
                         val clean = fileName.trim().removeSuffix(".txt").ifBlank { "CleanScan_Text" }
                         onSaveToDevice("$clean.txt")

@@ -253,7 +253,57 @@ class AndroidPdfEngine @Inject constructor(
                 PdfRenderer(pfd).use { renderer ->
                     var outNum = 1
                     transforms.forEach { spec ->
-                        if (spec.sourcePageIndex < 0) {
+                        if (!spec.imagePath.isNullOrBlank()) {
+                            // Insert an imported image as a crisp A4 PDF page
+                            val imgFile = File(spec.imagePath!!)
+                            val rawBmp = if (imgFile.exists()) {
+                                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeFile(imgFile.absolutePath, opts)
+                                var sample = 1
+                                while (opts.outWidth / sample > 2000 || opts.outHeight / sample > 2400) {
+                                    sample *= 2
+                                }
+                                BitmapFactory.decodeFile(
+                                    imgFile.absolutePath,
+                                    BitmapFactory.Options().apply { inSampleSize = sample },
+                                )
+                            } else {
+                                null
+                            }
+                            val rot = ((spec.rotationDegrees % 360) + 360) % 360
+                            val finalBmp = if (rawBmp != null && rot != 0) {
+                                val m = Matrix().apply { postRotate(rot.toFloat()) }
+                                Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true).also {
+                                    if (it !== rawBmp) rawBmp.recycle()
+                                }
+                            } else {
+                                rawBmp
+                            }
+                            val isLandscape = finalBmp != null && finalBmp.width > finalBmp.height
+                            val outW = if (isLandscape) 842 else 595
+                            val outH = if (isLandscape) 595 else 842
+                            val info = PdfDocument.PageInfo.Builder(outW, outH, outNum++).create()
+                            val outPage = outDoc.startPage(info)
+                            outPage.canvas.drawColor(Color.WHITE)
+                            if (finalBmp != null) {
+                                val scale = minOf(
+                                    (outW - 36f) / finalBmp.width.coerceAtLeast(1),
+                                    (outH - 36f) / finalBmp.height.coerceAtLeast(1),
+                                )
+                                val dw = finalBmp.width * scale
+                                val dh = finalBmp.height * scale
+                                val left = (outW - dw) / 2f
+                                val top = (outH - dh) / 2f
+                                outPage.canvas.drawBitmap(
+                                    finalBmp,
+                                    null,
+                                    RectF(left, top, left + dw, top + dh),
+                                    Paint(Paint.FILTER_BITMAP_FLAG),
+                                )
+                                finalBmp.recycle()
+                            }
+                            outDoc.finishPage(outPage)
+                        } else if (spec.sourcePageIndex < 0) {
                             // Insert clean blank A4 page
                             val info = PdfDocument.PageInfo.Builder(595, 842, outNum++).create()
                             val blank = outDoc.startPage(info)
@@ -385,14 +435,41 @@ class AndroidPdfEngine @Inject constructor(
         val sourceFile = File(sourcePath)
         val outFile = File(outputPath).apply { parentFile?.mkdirs() }
 
-        // Progressive quality + scale passes to hit target.maxBytes (e.g., < 200 KB for KYC portals)
-        val passes = listOf(
-            Pair(1.5f, 75),
-            Pair(1.2f, 60),
-            Pair(1.0f, 48),
-            Pair(0.8f, 38),
-            Pair(0.65f, 30),
-        )
+        // Progressive quality + scale passes to hit target.maxBytes (or single full-quality pass when max size is disabled)
+        val passes = when {
+            !target.enforceMaxBytes && target.upscaleEnabled -> listOf(
+                Pair(target.upscaleFactor.coerceIn(1.25f, 3.0f), 92),
+            )
+            !target.enforceMaxBytes -> listOf(
+                Pair(1.5f, 88),
+            )
+            target.upscaleEnabled -> {
+                val baseScale = target.upscaleFactor.coerceIn(1.25f, 3.0f)
+                listOf(
+                    Pair(baseScale, 92),
+                    Pair(baseScale, 84),
+                    Pair((baseScale * 0.88f).coerceAtLeast(1.25f), 80),
+                    Pair((baseScale * 0.76f).coerceAtLeast(1.20f), 74),
+                    Pair(1.20f, 66),
+                    Pair(1.0f, 58),
+                )
+            }
+            else -> listOf(
+                Pair(1.5f, 75),
+                Pair(1.2f, 60),
+                Pair(1.0f, 48),
+                Pair(0.8f, 38),
+                Pair(0.65f, 30),
+            )
+        }
+
+        val maxDimW = if (target.upscaleEnabled) 2400 else 1400
+        val maxDimH = if (target.upscaleEnabled) 3400 else 1900
+        val renderMode = if (target.upscaleEnabled) {
+            PdfRenderer.Page.RENDER_MODE_FOR_PRINT
+        } else {
+            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+        }
 
         var lastSize = 0L
         for ((scaleFactor, jpegQuality) in passes) {
@@ -402,21 +479,40 @@ class AndroidPdfEngine @Inject constructor(
                     PdfRenderer(pfd).use { renderer ->
                         for (i in 0 until renderer.pageCount) {
                             renderer.openPage(i).use { page ->
-                                val rw = (page.width * scaleFactor).toInt().coerceIn(320, 1400)
-                                val rh = (page.height * scaleFactor).toInt().coerceIn(320, 1900)
+                                val rw = (page.width * scaleFactor).toInt().coerceIn(320, maxDimW)
+                                val rh = (page.height * scaleFactor).toInt().coerceIn(320, maxDimH)
                                 val raw = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
                                 raw.eraseColor(Color.WHITE)
-                                page.render(raw, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                page.render(raw, null, null, renderMode)
 
-                                val processed = if (target.grayscale) {
-                                    val gray = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
-                                    val c = Canvas(gray)
-                                    val p = Paint().apply {
-                                        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                                val processed = if (target.grayscale || target.upscaleEnabled) {
+                                    val enhanced = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+                                    val c = Canvas(enhanced)
+                                    val matrix = ColorMatrix()
+                                    if (target.upscaleEnabled) {
+                                        // Subtle crispness/contrast boost for upscaled text & scans
+                                        val contrast = 1.08f
+                                        val translate = (-0.5f * contrast + 0.5f) * 255f
+                                        matrix.postConcat(
+                                            ColorMatrix(
+                                                floatArrayOf(
+                                                    contrast, 0f, 0f, 0f, translate,
+                                                    0f, contrast, 0f, 0f, translate,
+                                                    0f, 0f, contrast, 0f, translate,
+                                                    0f, 0f, 0f, 1f, 0f,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                    if (target.grayscale) {
+                                        matrix.postConcat(ColorMatrix().apply { setSaturation(0f) })
+                                    }
+                                    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                                        colorFilter = ColorMatrixColorFilter(matrix)
                                     }
                                     c.drawBitmap(raw, 0f, 0f, p)
                                     raw.recycle()
-                                    gray
+                                    enhanced
                                 } else {
                                     raw
                                 }
@@ -434,7 +530,7 @@ class AndroidPdfEngine @Inject constructor(
                                     redecoded,
                                     null,
                                     RectF(0f, 0f, page.width.toFloat(), page.height.toFloat()),
-                                    Paint(Paint.FILTER_BITMAP_FLAG),
+                                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
                                 )
                                 outDoc.finishPage(outPage)
                                 redecoded.recycle()
@@ -447,10 +543,10 @@ class AndroidPdfEngine @Inject constructor(
             } finally {
                 outDoc.close()
             }
-            if (lastSize <= target.maxBytes) break
+            if (!target.enforceMaxBytes || lastSize <= target.maxBytes) break
         }
-        // Anti-inflation guard: never return a file larger than the original when grayscale is not requested
-        if (!target.grayscale && lastSize > sourceFile.length()) {
+        // Anti-inflation guard: when compressing (max size ON, upscale OFF), never return a file larger than original
+        if (target.enforceMaxBytes && !target.upscaleEnabled && !target.grayscale && lastSize > sourceFile.length()) {
             sourceFile.copyTo(outFile, overwrite = true)
             lastSize = outFile.length()
         }

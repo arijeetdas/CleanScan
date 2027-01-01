@@ -97,9 +97,12 @@ class ScannerActivity : FragmentActivity() {
         }
 
         setContent {
-            val prefs by preferencesRepository
+            val prefsState by preferencesRepository
                 .observePreferences()
-                .collectAsStateWithLifecycle(initialValue = AppPreferences())
+                .collectAsStateWithLifecycle(initialValue = null)
+
+            val prefs = prefsState ?: AppPreferences()
+            val prefsLoaded = prefsState != null
 
             val themeMode = when (prefs.themePreference) {
                 ThemePreference.SYSTEM -> CleanScanThemeMode.SYSTEM
@@ -133,8 +136,9 @@ class ScannerActivity : FragmentActivity() {
                 AppAccentColor.SLATE_GRAPHITE -> CleanScanAccentPalette.SLATE_GRAPHITE
             }
 
-            LaunchedEffect(quickScanRequested.value) {
-                if (quickScanRequested.value) {
+            // Enforce full onboarding completion BEFORE launching the Quick Scan shortcut flow
+            LaunchedEffect(quickScanRequested.value, prefsLoaded, prefs.onboardingCompleted) {
+                if (quickScanRequested.value && prefsLoaded && prefs.onboardingCompleted) {
                     quickScanRequested.value = false
                     launchMlKitDocumentScanner()
                 }
@@ -150,6 +154,7 @@ class ScannerActivity : FragmentActivity() {
                 LaunchedEffect(isDark, prefs.amoledBlackEnabled, prefs.dynamicColorEnabled, prefs.accentColor) {
                     window.setBackgroundDrawable(ColorDrawable(windowBgColor.toArgb()))
                 }
+                if (!prefsLoaded) return@CleanScanTheme
                 AnimatedContent(
                     targetState = prefs.onboardingCompleted,
                     transitionSpec = {

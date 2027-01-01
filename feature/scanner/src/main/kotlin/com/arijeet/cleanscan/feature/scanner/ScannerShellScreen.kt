@@ -20,6 +20,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -153,6 +154,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -180,10 +182,17 @@ import com.arijeet.cleanscan.core.designsystem.adaptive.rememberCleanScanWidthCl
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanHeaderTitle
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfAppIcon
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveConnectedButtonGroup
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingNavBar
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingNavRail
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingFilterChip
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingLoader
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalIconButton
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveNavItem
 import com.arijeet.cleanscan.core.designsystem.components.ExpressivePrimaryButton
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveSwitch
 import com.arijeet.cleanscan.core.designsystem.components.PrivacyTrustBadge
 import com.arijeet.cleanscan.core.designsystem.theme.CleanScanAccentPalette
 import com.arijeet.cleanscan.core.designsystem.theme.CleanScanMonoMetricStyle
@@ -197,6 +206,7 @@ import com.arijeet.cleanscan.core.domain.model.RedactionMode
 import com.arijeet.cleanscan.core.domain.model.RedactionReport
 import com.arijeet.cleanscan.core.domain.model.ThemePreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -249,8 +259,11 @@ fun ScannerShellRoute(
     var renamingDoc by remember { mutableStateOf<Document?>(null) }
     var renameInput by rememberSaveable { mutableStateOf("") }
     var pendingDeleteDocs by remember { mutableStateOf<List<Document>>(emptyList()) }
+    var isBuildingStagedPdf by remember { mutableStateOf(false) }
+    var buildingStagedPageCount by remember { mutableStateOf(0) }
     var pendingStagedPdf by remember { mutableStateOf<PendingStagedPdf?>(null) }
     var stagedFileNameInput by rememberSaveable { mutableStateOf("") }
+    val uiScope = rememberCoroutineScope()
 
     val documents by viewModel.documents.collectAsStateWithLifecycle()
     val vaultDocuments by viewModel.vaultDocuments.collectAsStateWithLifecycle()
@@ -376,39 +389,52 @@ fun ScannerShellRoute(
         }
     }
 
-    // Scanned pages from ML Kit Document Scanner -> stage as PDF & ask user to save first
+    // Scanned pages from ML Kit Document Scanner -> show M3E morphing loader immediately, then transform into Save PDF popup
     LaunchedEffect(pendingScannedPaths) {
         if (pendingScannedPaths.isNotEmpty()) {
             val paths = pendingScannedPaths.toList()
             onConsumedScannedPaths()
+            buildingStagedPageCount = paths.size
+            isBuildingStagedPdf = true
             viewModel.stageImagesAsTempPdf(paths, context.cacheDir) { tempPdfPath, pageCount, ocrText ->
                 val suggested = "CleanScan_${SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())}"
                 stagedFileNameInput = suggested
                 pendingStagedPdf = PendingStagedPdf(tempPdfPath, pageCount, ocrText, suggested)
+                isBuildingStagedPdf = false
             }
         }
     }
 
-    // Importing photos -> convert to PDF & require user to save first -> store reference URI in DB
+    // Importing unlimited images -> show M3E morphing loader immediately while copying & building PDF, then transform into Save PDF popup
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val tempDir = File(context.cacheDir, "photo_import").apply { mkdirs() }
-            val tempPaths = uris.mapIndexedNotNull { idx, uri ->
-                val dest = File(tempDir, "imp_${System.currentTimeMillis()}_$idx.jpg")
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        dest.outputStream().use { output -> input.copyTo(output) }
+            buildingStagedPageCount = uris.size
+            isBuildingStagedPdf = true
+            uiScope.launch {
+                val tempPaths = withContext(Dispatchers.IO) {
+                    val tempDir = File(context.cacheDir, "photo_import").apply { mkdirs() }
+                    uris.mapIndexedNotNull { idx, uri ->
+                        val dest = File(tempDir, "imp_${System.currentTimeMillis()}_$idx.jpg")
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                dest.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            dest.absolutePath.takeIf { dest.exists() && dest.length() > 0L }
+                        }.getOrNull()
                     }
-                    dest.absolutePath.takeIf { dest.exists() && dest.length() > 0L }
-                }.getOrNull()
-            }
-            if (tempPaths.isNotEmpty()) {
-                viewModel.stageImagesAsTempPdf(tempPaths, context.cacheDir) { tempPdfPath, pageCount, ocrText ->
-                    val suggested = "CleanScan_${SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())}"
-                    stagedFileNameInput = suggested
-                    pendingStagedPdf = PendingStagedPdf(tempPdfPath, pageCount, ocrText, suggested)
+                }
+                if (tempPaths.isNotEmpty()) {
+                    viewModel.stageImagesAsTempPdf(tempPaths, context.cacheDir) { tempPdfPath, pageCount, ocrText ->
+                        val suggested = "CleanScan_${SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())}"
+                        stagedFileNameInput = suggested
+                        pendingStagedPdf = PendingStagedPdf(tempPdfPath, pageCount, ocrText, suggested)
+                        isBuildingStagedPdf = false
+                    }
+                } else {
+                    isBuildingStagedPdf = false
+                    Toast.makeText(context, "Could not read selected images", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -495,9 +521,7 @@ fun ScannerShellRoute(
                     onRequestDeleteDocuments = { docs -> pendingDeleteDocs = docs },
                     onScanClick = onRequestDocumentScan,
                     onImportPhotos = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        photoPickerLauncher.launch(arrayOf("image/*"))
                     },
                     onImportPdf = {
                         pdfImportLauncher.launch(arrayOf("application/pdf"))
@@ -511,9 +535,7 @@ fun ScannerShellRoute(
                         widthClass = widthClass,
                         onGoToLibrary = { activeTab = ScannerTab.LIBRARY },
                         onImportPhoto = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
+                            photoPickerLauncher.launch(arrayOf("image/*"))
                         },
                         onModeChange = viewModel::setRedactionMode,
                         onAddBox = viewModel::addRedactionBox,
@@ -671,54 +693,102 @@ fun ScannerShellRoute(
         }
     }
 
-    // Save-First Dialog for Scanned / Photo-Imported PDFs -> opens Android Scoped Storage
-    pendingStagedPdf?.let { staged ->
+    // Unified M3E Morphing Loader ("Working on it...") -> Smoothly transforms into Save PDF Dialog
+    if (isBuildingStagedPdf || pendingStagedPdf != null) {
+        val staged = pendingStagedPdf
         AlertDialog(
             onDismissRequest = {
-                runCatching { File(staged.tempPdfPath).delete() }
-                pendingStagedPdf = null
+                if (!isBuildingStagedPdf && staged != null) {
+                    runCatching { File(staged.tempPdfPath).delete() }
+                    pendingStagedPdf = null
+                }
             },
-            title = { Text("Save PDF") },
+            title = {
+                AnimatedContent(
+                    targetState = staged != null,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                    label = "staged_dialog_title",
+                ) { ready ->
+                    Text(if (ready) "Save PDF" else "Working on it...")
+                }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Choose a file name, then pick a folder in storage to save this ${staged.pageCount}-page PDF.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = stagedFileNameInput,
-                        onValueChange = { stagedFileNameInput = it },
-                        label = { Text("File name") },
-                        suffix = { Text(".pdf") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                Box(modifier = Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))) {
+                    AnimatedContent(
+                        targetState = staged,
+                        transitionSpec = {
+                            (fadeIn(tween(260)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260))) togetherWith
+                                (fadeOut(tween(160)) + scaleOut(targetScale = 0.94f, animationSpec = tween(160)))
+                        },
+                        label = "staged_loader_to_save_morph",
+                    ) { readyStaged ->
+                        if (readyStaged == null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                ExpressiveMorphingLoader(size = 76.dp)
+                                Text(
+                                    text = if (buildingStagedPageCount > 1) {
+                                        "Processing $buildingStagedPageCount images into an offline PDF..."
+                                    } else {
+                                        "Preparing your offline PDF..."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Choose a file name, then pick a folder in storage to save this ${readyStaged.pageCount}-page PDF.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = stagedFileNameInput,
+                                    onValueChange = { stagedFileNameInput = it },
+                                    label = { Text("File name") },
+                                    suffix = { Text(".pdf") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        runCatching { File(staged.tempPdfPath).delete() }
-                        pendingStagedPdf = null
-                    },
-                ) {
-                    Text("Cancel")
+                if (staged != null) {
+                    ExpressiveMorphingTonalButton(
+                        onClick = {
+                            runCatching { File(staged.tempPdfPath).delete() }
+                            pendingStagedPdf = null
+                        },
+                    ) {
+                        Text("Cancel")
+                    }
                 }
             },
             confirmButton = {
-                FilledTonalButton(
-                    onClick = {
-                        val stem = stagedFileNameInput
-                            .replace(Regex("""[^\w\- ]"""), "_")
-                            .trim()
-                            .ifBlank { staged.suggestedName }
-                        pendingStagedPdf = staged.copy(suggestedName = stem)
-                        saveStagedPdfLauncher.launch("$stem.pdf")
-                    },
-                    enabled = stagedFileNameInput.isNotBlank(),
-                ) {
-                    Text("Save")
+                if (staged != null) {
+                    ExpressiveMorphingButton(
+                        onClick = {
+                            val stem = stagedFileNameInput
+                                .replace(Regex("""[^\w\- ]"""), "_")
+                                .trim()
+                                .ifBlank { staged.suggestedName }
+                            pendingStagedPdf = staged.copy(suggestedName = stem)
+                            saveStagedPdfLauncher.launch("$stem.pdf")
+                        },
+                        enabled = stagedFileNameInput.isNotBlank(),
+                    ) {
+                        Text("Save")
+                    }
                 }
             },
         )
@@ -797,7 +867,7 @@ fun ScannerShellRoute(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = {
                             longPressedDoc = null
                             if (verifyOrVanish(doc)) {
@@ -811,7 +881,7 @@ fun ScannerShellRoute(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Save")
                     }
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = {
                             longPressedDoc = null
                             renameInput = doc.title
@@ -829,7 +899,7 @@ fun ScannerShellRoute(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = {
                             longPressedDoc = null
                             addDocumentToVaultSafely(doc)
@@ -841,7 +911,7 @@ fun ScannerShellRoute(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Vault")
                     }
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = {
                             longPressedDoc = null
                             if (verifyOrVanish(doc)) {
@@ -856,7 +926,7 @@ fun ScannerShellRoute(
                     }
                 }
 
-                FilledTonalButton(
+                ExpressiveMorphingTonalButton(
                     onClick = {
                         longPressedDoc = null
                         pendingDeleteDocs = listOf(doc)
@@ -903,10 +973,10 @@ fun ScannerShellRoute(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { savingLibraryDoc = null }) { Text("Cancel") }
+                ExpressiveMorphingTonalButton(onClick = { savingLibraryDoc = null }) { Text("Cancel") }
             },
             confirmButton = {
-                FilledTonalButton(
+                ExpressiveMorphingButton(
                     onClick = {
                         val cleanStem = saveLibraryFileName
                             .replace(Regex("""[^\w\- ]"""), "_")
@@ -940,10 +1010,10 @@ fun ScannerShellRoute(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { renamingDoc = null }) { Text("Cancel") }
+                ExpressiveMorphingTonalButton(onClick = { renamingDoc = null }) { Text("Cancel") }
             },
             confirmButton = {
-                FilledTonalButton(
+                ExpressiveMorphingButton(
                     onClick = {
                         val newStem = renameInput.replace(Regex("""[^\w\- ]"""), "_").trim()
                         if (newStem.isNotBlank()) {
@@ -978,12 +1048,12 @@ fun ScannerShellRoute(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteDocs = emptyList() }) {
+                ExpressiveMorphingTonalButton(onClick = { pendingDeleteDocs = emptyList() }) {
                     Text("Cancel")
                 }
             },
             confirmButton = {
-                FilledTonalButton(
+                ExpressiveMorphingButton(
                     onClick = {
                         val toDelete = pendingDeleteDocs
                         pendingDeleteDocs = emptyList()
@@ -991,8 +1061,12 @@ fun ScannerShellRoute(
                             Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
                         }
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete")
                 }
             },
         )
@@ -1424,11 +1498,10 @@ private fun LibraryScreen(
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(folders) { folder ->
-                    FilterChip(
+                    ExpressiveMorphingFilterChip(
                         selected = selectedFolder == folder,
                         onClick = { selectedFolder = folder },
-                        shape = CircleShape,
-                        label = { Text(folder) },
+                        label = folder,
                     )
                 }
             }
@@ -1757,7 +1830,7 @@ private fun DocumentCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onAddToVault != null) {
-                        FilledTonalIconButton(
+                        ExpressiveMorphingTonalIconButton(
                             onClick = onAddToVault,
                             enabled = vaultEnabled,
                             modifier = Modifier.size(38.dp),
@@ -1770,7 +1843,7 @@ private fun DocumentCard(
                         }
                     }
                     if (onShare != null) {
-                        FilledTonalIconButton(
+                        ExpressiveMorphingTonalIconButton(
                             onClick = onShare,
                             modifier = Modifier.size(38.dp),
                         ) {
@@ -1782,7 +1855,7 @@ private fun DocumentCard(
                         }
                     }
                     if (onDelete != null) {
-                        FilledTonalIconButton(
+                        ExpressiveMorphingTonalIconButton(
                             onClick = onDelete,
                             modifier = Modifier.size(38.dp),
                         ) {
@@ -1852,7 +1925,7 @@ private fun KycRedactorScreen(
                         onClick = onGoToLibrary,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    FilledTonalButton(
+                    ExpressiveMorphingTonalButton(
                         onClick = onImportPhoto,
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     ) {
@@ -2008,22 +2081,13 @@ private fun KycRedactorScreen(
                 }
             }
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = state.selectedMode == RedactionMode.SOLID_MASK,
-                    onClick = { onModeChange(RedactionMode.SOLID_MASK) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                ) {
-                    Text("Solid Mask")
-                }
-                SegmentedButton(
-                    selected = state.selectedMode == RedactionMode.MOSAIC,
-                    onClick = { onModeChange(RedactionMode.MOSAIC) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                ) {
-                    Text("Mosaic")
-                }
-            }
+            ExpressiveConnectedButtonGroup(
+                options = listOf("Solid Mask", "Mosaic"),
+                selectedIndex = if (state.selectedMode == RedactionMode.SOLID_MASK) 0 else 1,
+                onSelect = { idx ->
+                    onModeChange(if (idx == 0) RedactionMode.SOLID_MASK else RedactionMode.MOSAIC)
+                },
+            )
         }
     }
 
@@ -2055,7 +2119,7 @@ private fun KycRedactorScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Purpose-Bound Tiled Watermark", style = MaterialTheme.typography.titleMedium)
-                Switch(checked = state.watermarkEnabled, onCheckedChange = onWatermarkEnabled)
+                ExpressiveSwitch(checked = state.watermarkEnabled, onCheckedChange = onWatermarkEnabled)
             }
 
             if (state.watermarkEnabled) {
@@ -2482,9 +2546,8 @@ private fun VaultDocumentCard(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilledTonalButton(
+                ExpressiveMorphingTonalButton(
                     onClick = onRemoveFromVault,
-                    shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier.fillMaxWidth().height(36.dp),
                 ) {
@@ -2496,9 +2559,8 @@ private fun VaultDocumentCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Restore", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
-                FilledTonalButton(
+                ExpressiveMorphingTonalButton(
                     onClick = onDelete,
-                    shape = CircleShape,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -2608,28 +2670,13 @@ private fun SettingsScreen(
                             )
                         }
                     }
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        ThemePreference.entries.forEachIndexed { idx, mode ->
-                            SegmentedButton(
-                                selected = prefs.themePreference == mode,
-                                onClick = { onThemeChange(mode) },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = ThemePreference.entries.size),
-                                icon = {
-                                    Icon(
-                                        imageVector = when (mode) {
-                                            ThemePreference.SYSTEM -> Icons.Outlined.BrightnessAuto
-                                            ThemePreference.LIGHT -> Icons.Outlined.LightMode
-                                            ThemePreference.DARK -> Icons.Outlined.DarkMode
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                            ) {
-                                Text(mode.name.lowercase().replaceFirstChar { it.uppercase() })
-                            }
-                        }
-                    }
+                    ExpressiveConnectedButtonGroup(
+                        options = ThemePreference.entries.map {
+                            it.name.lowercase().replaceFirstChar { c -> c.uppercase() }
+                        },
+                        selectedIndex = ThemePreference.entries.indexOf(prefs.themePreference),
+                        onSelect = { idx -> onThemeChange(ThemePreference.entries[idx]) },
+                    )
                 }
             }
 
@@ -2893,7 +2940,7 @@ private fun AboutCleanScanScreen(
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    FilledTonalIconButton(
+                    ExpressiveMorphingTonalIconButton(
                         onClick = onBack,
                         modifier = Modifier.padding(start = 8.dp),
                     ) {
@@ -3144,7 +3191,7 @@ private fun SettingsToggleRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+            ExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         }
     }
 }

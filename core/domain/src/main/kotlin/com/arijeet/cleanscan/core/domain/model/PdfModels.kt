@@ -33,8 +33,9 @@ data class PdfMetadata(
 
 @Serializable
 data class PageTransformSpec(
-    val sourcePageIndex: Int, // -1 inserts a blank A4 page
+    val sourcePageIndex: Int, // -1 inserts a blank A4 page, -2 inserts an image page from imagePath
     val rotationDegrees: Int = 0,
+    val imagePath: String? = null,
 )
 
 @Serializable
@@ -43,9 +44,13 @@ data class PdfCompressTarget(
     val minDpi: Int = 96,
     val maxDpi: Int = 220,
     val grayscale: Boolean = false,
+    val enforceMaxBytes: Boolean = true,
+    val upscaleEnabled: Boolean = false,
+    val upscaleFactor: Float = 1.0f,
 ) {
     init {
         require(maxBytes >= 16_384L) { "Target PDF size must be at least 16 KB" }
+        require(upscaleFactor in 1.0f..3.0f) { "Upscale factor must be between 1.0x and 3.0x" }
     }
 }
 

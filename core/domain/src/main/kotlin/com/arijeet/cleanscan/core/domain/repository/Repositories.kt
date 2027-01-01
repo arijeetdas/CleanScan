@@ -4,6 +4,7 @@ import com.arijeet.cleanscan.core.domain.model.AppAccentColor
 import com.arijeet.cleanscan.core.domain.model.AppPreferences
 import com.arijeet.cleanscan.core.domain.model.Document
 import com.arijeet.cleanscan.core.domain.model.DocumentPage
+import com.arijeet.cleanscan.core.domain.model.SignaturePreset
 import com.arijeet.cleanscan.core.domain.model.TaskRecord
 import com.arijeet.cleanscan.core.domain.model.TaskSpec
 import com.arijeet.cleanscan.core.domain.model.ThemePreference
@@ -36,4 +37,15 @@ interface TaskOrchestrator {
     suspend fun cancel(taskId: String)
     fun observeTask(taskId: String): Flow<TaskRecord?>
     fun observeActiveTasks(): Flow<List<TaskRecord>>
+}
+
+/**
+ * Isolated encrypted storage for reusable Signature Presets.
+ * Completely separate from DocumentRepository and Biometric Vault PDFs.
+ */
+interface SignaturePresetRepository {
+    fun observePresets(): Flow<List<SignaturePreset>>
+    suspend fun savePreset(name: String, pngBytes: ByteArray): SignaturePreset
+    suspend fun loadPresetPngBytes(presetId: String): ByteArray?
+    suspend fun deletePreset(presetId: String)
 }

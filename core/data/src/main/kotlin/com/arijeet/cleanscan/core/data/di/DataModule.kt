@@ -11,9 +11,11 @@ import com.arijeet.cleanscan.core.data.db.CleanScanDatabase
 import com.arijeet.cleanscan.core.data.db.dao.DocumentDao
 import com.arijeet.cleanscan.core.data.db.dao.TaskDao
 import com.arijeet.cleanscan.core.data.repository.DataStorePreferencesRepository
+import com.arijeet.cleanscan.core.data.repository.EncryptedSignaturePresetRepository
 import com.arijeet.cleanscan.core.data.repository.RoomDocumentRepository
 import com.arijeet.cleanscan.core.domain.repository.DocumentRepository
 import com.arijeet.cleanscan.core.domain.repository.PreferencesRepository
+import com.arijeet.cleanscan.core.domain.repository.SignaturePresetRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -71,4 +73,10 @@ abstract class DataBindsModule {
     @Binds
     @Singleton
     abstract fun bindPreferencesRepository(impl: DataStorePreferencesRepository): PreferencesRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSignaturePresetRepository(
+        impl: EncryptedSignaturePresetRepository,
+    ): SignaturePresetRepository
 }

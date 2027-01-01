@@ -25,14 +25,18 @@ import com.arijeet.cleanscan.core.domain.model.PdfShapeAnnotation
 import com.arijeet.cleanscan.core.domain.model.PdfShapeKind
 import com.arijeet.cleanscan.core.domain.model.PdfSplitRangeParser
 import com.arijeet.cleanscan.core.domain.model.PdfTextAnnotation
+import com.arijeet.cleanscan.core.domain.model.PdfUpscaleBudget
+import com.arijeet.cleanscan.core.domain.model.PdfUpscaleBudgetCalculator
 import com.arijeet.cleanscan.core.domain.model.ReadingMode
 import com.arijeet.cleanscan.core.domain.model.RedactionBox
 import com.arijeet.cleanscan.core.domain.model.RedactionMode
 import com.arijeet.cleanscan.core.domain.model.RedactionReport
+import com.arijeet.cleanscan.core.domain.model.SignaturePreset
 import com.arijeet.cleanscan.core.domain.model.SplitParseResult
 import com.arijeet.cleanscan.core.domain.model.WatermarkSpec
 import com.arijeet.cleanscan.core.domain.repository.DocumentRepository
 import com.arijeet.cleanscan.core.domain.repository.PreferencesRepository
+import com.arijeet.cleanscan.core.domain.repository.SignaturePresetRepository
 import java.util.UUID
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -54,11 +58,12 @@ import javax.inject.Inject
 
 data class OrganizerPageItem(
     val uid: String,
-    val sourcePageIndex: Int, // -1 for blank page
+    val sourcePageIndex: Int, // -1 for blank page, -2 for image page
     val rotationDegrees: Int = 0,
+    val imagePath: String? = null,
 ) {
     /** Semantic equality ignoring uid so comparing against originalSnapshot is exact */
-    fun toSpec(): PageTransformSpec = PageTransformSpec(sourcePageIndex, rotationDegrees)
+    fun toSpec(): PageTransformSpec = PageTransformSpec(sourcePageIndex, rotationDegrees, imagePath)
 }
 
 enum class PdfRedactToolMode {
@@ -147,8 +152,11 @@ data class PdfStudioUiState(
     val undoStack: List<PdfEditSnapshot> = emptyList(),
     val redoStack: List<PdfEditSnapshot> = emptyList(),
     val mergeQueuePaths: List<String> = emptyList(),
+    val compressEnabled: Boolean = true,
     val targetCompressKb: Int = 200,
     val compressGrayscale: Boolean = false,
+    val upscaleEnabled: Boolean = false,
+    val upscaleFactor: Float = 2.0f,
     val flattenWatermarkEnabled: Boolean = false,
     val flattenWatermarkText: String = "",
     val flattenStamp: String = "",
@@ -247,6 +255,16 @@ data class PdfStudioUiState(
             hasLoadError = loadError != null,
             hasCachedOcrText = pageTextBySourceIndex.values.any { it.isNotBlank() },
         )
+
+    val upscaleBudget: PdfUpscaleBudget
+        get() = PdfUpscaleBudgetCalculator.evaluate(
+            originalSizeBytes = metadata?.sizeBytes ?: 0L,
+            pageCount = livePageCount.coerceAtLeast(1),
+            targetMaxKb = targetCompressKb,
+            requestedUpscaleFactor = upscaleFactor,
+            grayscale = compressGrayscale,
+            enforceMaxSize = compressEnabled,
+        )
 }
 
 @HiltViewModel
@@ -256,10 +274,15 @@ class PdfStudioViewModel @Inject constructor(
     private val cryptoVault: CryptoVault,
     private val documentRepository: DocumentRepository,
     private val preferencesRepository: PreferencesRepository,
+    private val signaturePresetRepository: SignaturePresetRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PdfStudioUiState())
     val uiState: StateFlow<PdfStudioUiState> = _uiState.asStateFlow()
+
+    val signaturePresets: StateFlow<List<SignaturePreset>> = signaturePresetRepository
+        .observePresets()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val vaultEnabled: StateFlow<Boolean> = preferencesRepository
         .observePreferences()
@@ -674,15 +697,20 @@ class PdfStudioViewModel @Inject constructor(
         }
     }
 
-    fun rotatePage(index: Int) {
+    fun rotatePage(index: Int, deltaDegrees: Int = 90) {
         if (index !in _uiState.value.organizerPages.indices) return
         mutateWithUndo(reRender = false) { state ->
             val list = state.organizerPages.toMutableList()
             val item = list[index]
-            list[index] = item.copy(rotationDegrees = (item.rotationDegrees + 90) % 360)
+            val nextRot = ((item.rotationDegrees + deltaDegrees) % 360 + 360) % 360
+            list[index] = item.copy(rotationDegrees = nextRot)
             state.copy(organizerPages = list, currentPageIndex = index)
         }
     }
+
+    fun rotatePageCw(index: Int) = rotatePage(index, 90)
+
+    fun rotatePageCcw(index: Int) = rotatePage(index, -90)
 
     fun duplicatePage(index: Int) {
         if (index !in _uiState.value.organizerPages.indices) return
@@ -710,6 +738,26 @@ class PdfStudioViewModel @Inject constructor(
             val blank = OrganizerPageItem(uid = "blank_${++uidCounter}", sourcePageIndex = -1)
             val newList = state.organizerPages + blank
             state.copy(organizerPages = newList, currentPageIndex = newList.lastIndex)
+        }
+    }
+
+    fun insertImagePages(imagePaths: List<String>) {
+        if (imagePaths.isEmpty()) return
+        mutateWithUndo { state ->
+            val inserted = imagePaths.map { path ->
+                OrganizerPageItem(
+                    uid = "img_${++uidCounter}",
+                    sourcePageIndex = -2,
+                    rotationDegrees = 0,
+                    imagePath = path,
+                )
+            }
+            val newList = state.organizerPages + inserted
+            state.copy(
+                organizerPages = newList,
+                currentPageIndex = newList.lastIndex,
+                lastMessage = "Added ${inserted.size} image page(s) · Tap Save to export",
+            )
         }
     }
 
@@ -1236,21 +1284,118 @@ class PdfStudioViewModel @Inject constructor(
 
     // --- Compress PDF ---
 
+    fun setCompressEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            val nextBudget = PdfUpscaleBudgetCalculator.evaluate(
+                originalSizeBytes = state.metadata?.sizeBytes ?: 0L,
+                pageCount = state.livePageCount.coerceAtLeast(1),
+                targetMaxKb = state.targetCompressKb,
+                requestedUpscaleFactor = state.upscaleFactor,
+                grayscale = state.compressGrayscale,
+                enforceMaxSize = enabled,
+            )
+            state.copy(
+                compressEnabled = enabled,
+                upscaleEnabled = if (nextBudget.canUpscaleWithinLimit) state.upscaleEnabled else false,
+            )
+        }
+    }
+
     fun setTargetCompressKb(kb: Int) {
-        _uiState.update { it.copy(targetCompressKb = kb.coerceIn(50, 2000)) }
+        _uiState.update { state ->
+            val clampedKb = kb.coerceIn(16, 50_000)
+            val nextBudget = PdfUpscaleBudgetCalculator.evaluate(
+                originalSizeBytes = state.metadata?.sizeBytes ?: 0L,
+                pageCount = state.livePageCount.coerceAtLeast(1),
+                targetMaxKb = clampedKb,
+                requestedUpscaleFactor = state.upscaleFactor,
+                grayscale = state.compressGrayscale,
+                enforceMaxSize = state.compressEnabled,
+            )
+            state.copy(
+                targetCompressKb = clampedKb,
+                upscaleEnabled = if (nextBudget.canUpscaleWithinLimit) state.upscaleEnabled else false,
+            )
+        }
     }
 
     fun setCompressGrayscale(grayscale: Boolean) {
-        _uiState.update { it.copy(compressGrayscale = grayscale) }
+        _uiState.update { state ->
+            val nextBudget = PdfUpscaleBudgetCalculator.evaluate(
+                originalSizeBytes = state.metadata?.sizeBytes ?: 0L,
+                pageCount = state.livePageCount.coerceAtLeast(1),
+                targetMaxKb = state.targetCompressKb,
+                requestedUpscaleFactor = state.upscaleFactor,
+                grayscale = grayscale,
+                enforceMaxSize = state.compressEnabled,
+            )
+            state.copy(
+                compressGrayscale = grayscale,
+                upscaleEnabled = if (nextBudget.canUpscaleWithinLimit) state.upscaleEnabled else false,
+            )
+        }
+    }
+
+    fun setUpscaleEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            if (!enabled) {
+                state.copy(upscaleEnabled = false)
+            } else {
+                val budget = state.upscaleBudget
+                if (budget.canUpscaleWithinLimit) {
+                    state.copy(
+                        upscaleEnabled = true,
+                        upscaleFactor = state.upscaleFactor.coerceIn(
+                            PdfUpscaleBudgetCalculator.MIN_UPSCALE_FACTOR,
+                            budget.maxAllowedUpscaleFactor,
+                        ),
+                    )
+                } else {
+                    state.copy(upscaleEnabled = false)
+                }
+            }
+        }
+    }
+
+    fun setUpscaleFactor(factor: Float) {
+        _uiState.update { state ->
+            state.copy(
+                upscaleFactor = factor.coerceIn(
+                    PdfUpscaleBudgetCalculator.MIN_UPSCALE_FACTOR,
+                    PdfUpscaleBudgetCalculator.MAX_UPSCALE_FACTOR,
+                ),
+            )
+        }
     }
 
     fun compressToCopy(outputDir: File) {
         val path = _uiState.value.activePdfPath ?: return
         val state = _uiState.value
+        val budget = state.upscaleBudget
+        val effectiveUpscale = state.upscaleEnabled && budget.canUpscaleWithinLimit
+        val factor = if (effectiveUpscale) budget.effectiveUpscaleFactor else 1.0f
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true, busyLabel = "Compressing to <= ${state.targetCompressKb} KB…") }
+            val actionLabel = when {
+                effectiveUpscale && state.compressEnabled -> {
+                    val fx = String.format(java.util.Locale.US, "%.2fx", factor)
+                    "Upscaling ($fx) within <= ${state.targetCompressKb} KB…"
+                }
+                effectiveUpscale -> {
+                    val fx = String.format(java.util.Locale.US, "%.2fx", factor)
+                    "Upscaling PDF ($fx)…"
+                }
+                state.compressEnabled -> "Compressing to <= ${state.targetCompressKb} KB…"
+                else -> "Optimizing PDF…"
+            }
+            _uiState.update { it.copy(isBusy = true, busyLabel = actionLabel) }
             val stem = File(path).nameWithoutExtension.take(32)
-            val outFile = uniquePdf(outputDir, "${stem}_${state.targetCompressKb}KB")
+            val suffix = when {
+                effectiveUpscale && state.compressEnabled -> "upscaled_${state.targetCompressKb}KB"
+                effectiveUpscale -> "upscaled"
+                state.compressEnabled -> "${state.targetCompressKb}KB"
+                else -> "grayscale"
+            }
+            val outFile = uniquePdf(outputDir, "${stem}_$suffix")
             runCatching {
                 val bytes = pdfEngine.compressToTarget(
                     sourcePath = path,
@@ -1258,6 +1403,9 @@ class PdfStudioViewModel @Inject constructor(
                     target = PdfCompressTarget(
                         maxBytes = state.targetCompressKb.toLong() * 1024L,
                         grayscale = state.compressGrayscale,
+                        enforceMaxBytes = state.compressEnabled,
+                        upscaleEnabled = effectiveUpscale,
+                        upscaleFactor = factor,
                     ),
                 )
                 val pages = state.livePageCount.coerceAtLeast(1)
@@ -1270,14 +1418,18 @@ class PdfStudioViewModel @Inject constructor(
                         busyLabel = "",
                         lastOutputPdfPath = output.filePath,
                         operationResult = PdfOperationResult(
-                            title = "Compressed PDF Saved",
+                            title = when {
+                                effectiveUpscale -> "Upscaled PDF Saved"
+                                state.compressEnabled -> "Compressed PDF Saved"
+                                else -> "Optimized PDF Saved"
+                            },
                             summary = "Final size: ${(output.sizeBytes / 1024L).coerceAtLeast(1)} KB · Added to Library",
                             outputs = listOf(output),
                         ),
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false, busyLabel = "", lastMessage = err.message ?: "Compression failed") }
+                _uiState.update { it.copy(isBusy = false, busyLabel = "", lastMessage = err.message ?: "Optimization failed") }
             }
         }
     }
@@ -1347,21 +1499,72 @@ class PdfStudioViewModel @Inject constructor(
         }
     }
 
-    fun addImageOrSignatureAnnotation(imagePath: String, isSignature: Boolean = false) {
-        val uid = _uiState.value.currentItem?.uid ?: return
+    fun saveSignaturePreset(
+        name: String,
+        pngBytes: ByteArray,
+        onResult: (Result<SignaturePreset>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                signaturePresetRepository.savePreset(name, pngBytes)
+            }
+            onResult(result)
+        }
+    }
+
+    fun loadSignaturePresetPngBytes(
+        presetId: String,
+        onLoaded: (ByteArray?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val bytes = runCatching {
+                signaturePresetRepository.loadPresetPngBytes(presetId)
+            }.getOrNull()
+            onLoaded(bytes)
+        }
+    }
+
+    fun deleteSignaturePreset(presetId: String) {
+        viewModelScope.launch {
+            runCatching { signaturePresetRepository.deletePreset(presetId) }
+        }
+    }
+
+    fun addImageOrSignatureAnnotation(
+        imagePath: String,
+        isSignature: Boolean = false,
+        applyToAllPages: Boolean = false,
+    ) {
+        val currentUid = _uiState.value.currentItem?.uid ?: return
         if (!File(imagePath).exists()) return
-        val id = UUID.randomUUID().toString()
         mutateWithUndo(reRender = false) { state ->
-            val cur = state.overlaysByPageUid[uid] ?: PdfPageOverlaySpec()
             val bounds = if (isSignature) {
                 NormalizedRect.clamped(0.50f, 0.74f, 0.88f, 0.88f)
             } else {
                 NormalizedRect.clamped(0.22f, 0.25f, 0.72f, 0.55f)
             }
-            val item = PdfImageAnnotation(id = id, imagePath = imagePath, bounds = bounds, isSignature = isSignature)
+            val targetUids = if (applyToAllPages && state.organizerPages.isNotEmpty()) {
+                state.organizerPages.map { it.uid }
+            } else {
+                listOf(currentUid)
+            }
+            val nextOverlays = state.overlaysByPageUid.toMutableMap()
+            var selectedIdOnCurrentPage: String? = null
+            targetUids.forEach { uid ->
+                val cur = nextOverlays[uid] ?: PdfPageOverlaySpec()
+                val id = UUID.randomUUID().toString()
+                if (uid == currentUid) selectedIdOnCurrentPage = id
+                val item = PdfImageAnnotation(
+                    id = id,
+                    imagePath = imagePath,
+                    bounds = bounds,
+                    isSignature = isSignature,
+                )
+                nextOverlays[uid] = cur.copy(images = cur.images + item)
+            }
             state.copy(
-                overlaysByPageUid = state.overlaysByPageUid + (uid to cur.copy(images = cur.images + item)),
-                selectedAnnotationId = id,
+                overlaysByPageUid = nextOverlays,
+                selectedAnnotationId = selectedIdOnCurrentPage,
                 selectedRedactionBoxId = null,
             )
         }

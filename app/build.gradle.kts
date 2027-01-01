@@ -11,8 +11,8 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-val appVersionCode = 1
-val appVersionName = "0.1.0"
+val appVersionCode = 2
+val appVersionName = "0.2.0"
 
 android {
     namespace = "com.arijeet.cleanscan"
@@ -75,6 +75,8 @@ android {
             )
         }
         debug {
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
             isMinifyEnabled = false
         }
     }

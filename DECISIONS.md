@@ -83,3 +83,17 @@
 - **Decision:** Implement `native/cleanscan_core` as a zero-external-crate Rust `cdylib` (Magic Color filter, irreversible `SolidMask`/`Mosaic`, lossless JPEG APP1/APP13/COM stripper, FIPS 180-4 SHA-256, JNI bridge), cross-compile directly via NDK r29 clang with `-C link-arg=-Wl,-z,max-page-size=16384`, package into `:core:engine-native`, and verify with `./gradlew verify16KbAlignment`.
 - **Alternatives Rejected:** Heavy third-party native crate trees or ignoring 16 KB alignment.
 - **Consequences:** Tiny, self-contained `.so` binaries (~307 KB `arm64-v8a`), zero external C/Rust supply-chain bloat, and verified Android 15+ 16 KB page-size compliance.
+
+---
+
+## ADR-017: Android 17 (`API 37`) Target SDK & Material 3 Expressive (`1.5.0`) UI Kit
+- **Context:** Keeping CleanScan & CleanScan PDF aligned with Android 17 platform readiness and the stable Material 3 Expressive design language (`androidx.compose:compose-bom:2026.12.00`, `androidx.compose.material3:material3:1.5.0`, `material3-adaptive:1.3.0`).
+- **Decision:** Upgrade `compileSdk = 37` and `targetSdk = 37` (with `platforms/android-37.0` + `build-tools/37.0.0`), switch root theming to `MaterialExpressiveTheme` + `MotionScheme.expressive()` (with reduced-motion fallback to `MotionScheme.standard()`), and standardize all toggles (`ExpressiveSwitch` with ✓/✕ thumb icons), connected groups (`ExpressiveConnectedButtonGroup` via `ButtonGroupDefaults.connected*ButtonShapes()`), top PDF processing bars (`LinearWavyProgressIndicator`), filter chips (`ExpressiveMorphingFilterChip`), and primary/dialog/action buttons (`ButtonDefaults.shapes` / `IconButtonDefaults.shapes` pill ↔ rounded-square press morphing) inside `:core:designsystem`.
+- **Alternatives Rejected:** Custom ad-hoc animations duplicated per screen or remaining on static Material 3 `1.4.0` segmented buttons and straight progress bars.
+- **Consequences:** Zero duplicated M3E boilerplate across feature modules, full Android 17 compatibility, and native spring shape-morphing across all interactive controls.
+
+## ADR-018: Mandatory Full Onboarding Across All Entry Points (Supersedes ADR-012)
+- **Context:** Product requirement updated so first-time users always complete CleanScan's Welcome → Privacy/Vault/Shortcut Setup onboarding before executing any task, regardless of entry point.
+- **Decision:** Gate `ScannerActivity` (including the `ACTION_QUICK_SCAN` app shortcut) and `PdfStudioActivity` (including CleanScan PDF launcher icon and incoming `ACTION_VIEW` / `ACTION_EDIT` / `ACTION_SEND` PDF intents) on `onboardingCompleted == true` after DataStore loads (`initialValue = null`). Once onboarding finishes, the queued action (Quick Scan or opening the incoming PDF) resumes automatically.
+- **Alternatives Rejected:** Bypassing onboarding on external PDF intents or firing Quick Scan over Welcome screen.
+- **Consequences:** Consistent first-run privacy & Vault configuration across every launcher, shortcut, and share/view intent without losing the user's intended document or scan task.

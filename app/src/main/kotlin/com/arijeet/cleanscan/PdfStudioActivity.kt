@@ -12,6 +12,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
@@ -57,7 +66,6 @@ class PdfStudioActivity : ComponentActivity() {
 
         val directLocalPath = intent?.getStringExtra(EXTRA_LOCAL_PDF_PATH)
         val externalUri = extractIncomingPdfUri(intent)
-        val isDirectOpen = !directLocalPath.isNullOrBlank() || externalUri != null
         val localPdfPath = when {
             !directLocalPath.isNullOrBlank() && directLocalPath.startsWith("content://") ->
                 copyUriToLocalCache(Uri.parse(directLocalPath))
@@ -70,9 +78,12 @@ class PdfStudioActivity : ComponentActivity() {
         }
 
         setContent {
-            val prefs by preferencesRepository
+            val prefsState by preferencesRepository
                 .observePreferences()
-                .collectAsStateWithLifecycle(initialValue = AppPreferences())
+                .collectAsStateWithLifecycle(initialValue = null)
+
+            val prefs = prefsState ?: AppPreferences()
+            val prefsLoaded = prefsState != null
 
             val themeMode = when (prefs.themePreference) {
                 ThemePreference.SYSTEM -> CleanScanThemeMode.SYSTEM
@@ -116,19 +127,34 @@ class PdfStudioActivity : ComponentActivity() {
                 LaunchedEffect(isDark, prefs.amoledBlackEnabled, prefs.dynamicColorEnabled, prefs.accentColor) {
                     window.setBackgroundDrawable(ColorDrawable(windowBgColor.toArgb()))
                 }
-                if (!isDirectOpen && !prefs.onboardingCompleted) {
-                    OnboardingRoute(
-                        onFinished = { /* StateFlow switches cleanly to PdfStudioRoute */ },
-                        onApplyPdfLauncherToggle = { pdfEnabled ->
-                            LauncherAliasManager.applyPdfLauncherVisibility(this, pdfEnabled)
-                        },
-                    )
-                } else {
-                    PdfStudioRoute(
-                        initialPdfPath = localPdfPath,
-                        isVaultReadOnly = isVaultReadOnly,
-                        vaultTitle = vaultTitle,
-                    )
+                if (!prefsLoaded) return@CleanScanTheme
+
+                // Enforce full onboarding BEFORE CleanScan PDF or any incoming PDF open intent runs
+                AnimatedContent(
+                    targetState = prefs.onboardingCompleted,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it / 3 } +
+                            fadeIn(tween(360)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(420))) togetherWith
+                            (slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 4 } +
+                                fadeOut(tween(240)))
+                    },
+                    label = "pdf_onboarding_to_studio_transition",
+                ) { completed ->
+                    if (!completed) {
+                        OnboardingRoute(
+                            onFinished = { /* StateFlow switches smoothly to PdfStudioRoute with localPdfPath */ },
+                            onApplyPdfLauncherToggle = { pdfEnabled ->
+                                LauncherAliasManager.applyPdfLauncherVisibility(this@PdfStudioActivity, pdfEnabled)
+                            },
+                        )
+                    } else {
+                        PdfStudioRoute(
+                            initialPdfPath = localPdfPath,
+                            isVaultReadOnly = isVaultReadOnly,
+                            vaultTitle = vaultTitle,
+                        )
+                    }
                 }
             }
         }
