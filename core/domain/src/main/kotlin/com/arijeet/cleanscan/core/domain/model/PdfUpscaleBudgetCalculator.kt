@@ -76,6 +76,7 @@ object PdfUpscaleBudgetCalculator {
         if (!enforceMaxSize) {
             val estOutKb = estimateOutputKb(originalSizeBytes, pageCount, clampedRequested, grayscale)
             val formattedEff = String.format(java.util.Locale.US, "%.2fx", clampedRequested)
+            val estLabel = FileSizeFormatter.formatKb(estOutKb)
             return PdfUpscaleBudget(
                 canUpscaleWithinLimit = true,
                 maxAllowedUpscaleFactor = MAX_UPSCALE_FACTOR,
@@ -83,7 +84,7 @@ object PdfUpscaleBudgetCalculator {
                 estimatedOutputKb = estOutKb,
                 minUpscaleRequiredKb = estimateOutputKb(originalSizeBytes, pageCount, MIN_UPSCALE_FACTOR, grayscale),
                 isCappedByTargetSize = false,
-                statusMessage = "$formattedEff quality enhancement · Est. ~$estOutKb KB (no size limit)",
+                statusMessage = "$formattedEff quality enhancement · Est. ~$estLabel (no size limit)",
             )
         }
 
@@ -96,6 +97,8 @@ object PdfUpscaleBudgetCalculator {
         )
 
         if (safeTargetKb < minRequiredKb) {
+            val targetLabel = FileSizeFormatter.formatKb(safeTargetKb)
+            val minReqLabel = FileSizeFormatter.formatKb(minRequiredKb)
             return PdfUpscaleBudget(
                 canUpscaleWithinLimit = false,
                 maxAllowedUpscaleFactor = 1.0f,
@@ -103,7 +106,7 @@ object PdfUpscaleBudgetCalculator {
                 estimatedOutputKb = minRequiredKb,
                 minUpscaleRequiredKb = minRequiredKb,
                 isCappedByTargetSize = true,
-                statusMessage = "Upscaling exceeds the $safeTargetKb KB limit (needs ~$minRequiredKb KB) — raise Target Max Size to enable",
+                statusMessage = "Upscaling exceeds the $targetLabel limit (needs ~$minReqLabel) — raise Target Max Size to enable",
             )
         }
 
@@ -127,10 +130,12 @@ object PdfUpscaleBudgetCalculator {
 
         val formattedEff = String.format(java.util.Locale.US, "%.2fx", effective)
         val formattedMax = String.format(java.util.Locale.US, "%.2fx", bestAllowed)
+        val targetLabel = FileSizeFormatter.formatKb(safeTargetKb)
+        val estLabel = FileSizeFormatter.formatKb(estOutKb)
         val message = when {
-            isCapped -> "Capped at $formattedMax to stay within $safeTargetKb KB (Est. ~$estOutKb KB)"
-            bestAllowed >= MAX_UPSCALE_FACTOR - 0.01f -> "$formattedEff quality enhancement · Est. ~$estOutKb KB (max 3.00x)"
-            else -> "$formattedEff quality enhancement · Max $formattedMax within $safeTargetKb KB (Est. ~$estOutKb KB)"
+            isCapped -> "Capped at $formattedMax to stay within $targetLabel (Est. ~$estLabel)"
+            bestAllowed >= MAX_UPSCALE_FACTOR - 0.01f -> "$formattedEff quality enhancement · Est. ~$estLabel (max 3.00x)"
+            else -> "$formattedEff quality enhancement · Max $formattedMax within $targetLabel (Est. ~$estLabel)"
         }
 
         return PdfUpscaleBudget(

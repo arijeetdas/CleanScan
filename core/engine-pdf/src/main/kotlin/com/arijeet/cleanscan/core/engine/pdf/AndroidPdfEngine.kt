@@ -30,6 +30,7 @@ import com.arijeet.cleanscan.core.domain.model.RedactionBox
 import com.arijeet.cleanscan.core.domain.model.RedactionMode
 import com.arijeet.cleanscan.core.domain.model.RedactionReport
 import com.arijeet.cleanscan.core.domain.model.WatermarkSpec
+import com.arijeet.cleanscan.core.engine.nativecore.NativeKernelBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -128,12 +129,17 @@ class AndroidPdfEngine @Inject constructor(
                 PdfRenderer(pfd).use { renderer ->
                     val safeIdx = pageIndex.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
                     renderer.openPage(safeIdx).use { page ->
-                        val scale = (maxWidthPx.toFloat() / page.width.coerceAtLeast(1)).coerceIn(0.5f, 2.5f)
-                        val rw = (page.width * scale).toInt().coerceIn(240, 1600)
-                        val rh = (page.height * scale).toInt().coerceIn(240, 2200)
+                        val pageW = page.width.coerceAtLeast(1)
+                        val pageH = page.height.coerceAtLeast(1)
+                        val rawScale = (maxWidthPx.toFloat() / pageW).coerceIn(0.5f, 4.5f)
+                        val maxW = 2400f
+                        val maxH = 3500f
+                        val fitScale = minOf(rawScale, maxW / pageW, maxH / pageH)
+                        val rw = (pageW * fitScale).toInt().coerceAtLeast(240)
+                        val rh = (pageH * fitScale).toInt().coerceAtLeast(240)
                         val raw = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
                         raw.eraseColor(Color.WHITE)
-                        page.render(raw, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        page.render(raw, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
                         val styled = when (readingMode) {
                             ReadingMode.LIGHT -> raw
@@ -183,7 +189,7 @@ class AndroidPdfEngine @Inject constructor(
             }
         }
         ByteArrayOutputStream().use { baos ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 88, baos)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
             baos.toByteArray()
         }
     }
@@ -435,20 +441,32 @@ class AndroidPdfEngine @Inject constructor(
         val sourceFile = File(sourcePath)
         val outFile = File(outputPath).apply { parentFile?.mkdirs() }
 
-        // Progressive quality + scale passes to hit target.maxBytes (or single full-quality pass when max size is disabled)
+        // Inspect source PDF structure once so raster/screenshot PDFs render at exact 1:1 native
+        // source resolution before Rust Document Super-Resolution (preventing pre-blur or 0% upscale!)
+        val inspectBytes = if (sourceFile.length() <= 4L * 1024L * 1024L) {
+            sourceFile.readBytes()
+        } else {
+            PdfSignatureDetector.readUpTo(sourceFile, 4 * 1024 * 1024)
+        }
+        val embeddedTextChars = PdfSignatureDetector.estimateEmbeddedTextCharCount(inspectBytes)
+        val isVectorTextPdf = embeddedTextChars >= 24
+        val detectedImgDims = PdfSignatureDetector.detectMaxEmbeddedImageDimensions(inspectBytes)
+
+        // Progressive quality + scale passes to hit target.maxBytes.
+        // Quality == 100 signals direct lossless FlateDecode embedding (ZERO JPEG ringing/4:2:0 blur!).
         val passes = when {
             !target.enforceMaxBytes && target.upscaleEnabled -> listOf(
-                Pair(target.upscaleFactor.coerceIn(1.25f, 3.0f), 92),
+                Pair(target.upscaleFactor.coerceIn(1.25f, 3.0f), 100),
             )
             !target.enforceMaxBytes -> listOf(
-                Pair(1.5f, 88),
+                Pair(1.5f, 94),
             )
             target.upscaleEnabled -> {
                 val baseScale = target.upscaleFactor.coerceIn(1.25f, 3.0f)
                 listOf(
-                    Pair(baseScale, 92),
-                    Pair(baseScale, 84),
-                    Pair((baseScale * 0.88f).coerceAtLeast(1.25f), 80),
+                    Pair(baseScale, 96),
+                    Pair(baseScale, 88),
+                    Pair((baseScale * 0.88f).coerceAtLeast(1.25f), 82),
                     Pair((baseScale * 0.76f).coerceAtLeast(1.20f), 74),
                     Pair(1.20f, 66),
                     Pair(1.0f, 58),
@@ -463,8 +481,16 @@ class AndroidPdfEngine @Inject constructor(
             )
         }
 
-        val maxDimW = if (target.upscaleEnabled) 2400 else 1400
-        val maxDimH = if (target.upscaleEnabled) 3400 else 1900
+        val maxDimW = when {
+            target.upscaleEnabled && !target.enforceMaxBytes -> 2800
+            target.upscaleEnabled -> 2400
+            else -> 1400
+        }
+        val maxDimH = when {
+            target.upscaleEnabled && !target.enforceMaxBytes -> 4000
+            target.upscaleEnabled -> 3400
+            else -> 1900
+        }
         val renderMode = if (target.upscaleEnabled) {
             PdfRenderer.Page.RENDER_MODE_FOR_PRINT
         } else {
@@ -479,61 +505,124 @@ class AndroidPdfEngine @Inject constructor(
                     PdfRenderer(pfd).use { renderer ->
                         for (i in 0 until renderer.pageCount) {
                             renderer.openPage(i).use { page ->
-                                val rw = (page.width * scaleFactor).toInt().coerceIn(320, maxDimW)
-                                val rh = (page.height * scaleFactor).toInt().coerceIn(320, maxDimH)
-                                val raw = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
-                                raw.eraseColor(Color.WHITE)
-                                page.render(raw, null, null, renderMode)
+                                val pageW = page.width.coerceAtLeast(1)
+                                val pageH = page.height.coerceAtLeast(1)
 
-                                val processed = if (target.grayscale || target.upscaleEnabled) {
-                                    val enhanced = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
-                                    val c = Canvas(enhanced)
-                                    val matrix = ColorMatrix()
-                                    if (target.upscaleEnabled) {
-                                        // Subtle crispness/contrast boost for upscaled text & scans
-                                        val contrast = 1.08f
-                                        val translate = (-0.5f * contrast + 0.5f) * 255f
-                                        matrix.postConcat(
-                                            ColorMatrix(
-                                                floatArrayOf(
-                                                    contrast, 0f, 0f, 0f, translate,
-                                                    0f, contrast, 0f, 0f, translate,
-                                                    0f, 0f, contrast, 0f, translate,
-                                                    0f, 0f, 0f, 1f, 0f,
-                                                ),
-                                            ),
-                                        )
+                                val processed = if (target.upscaleEnabled && !isVectorTextPdf) {
+                                    // True Raster / Screenshot Super-Resolution pipeline:
+                                    // 1. Render at exact 1:1 native embedded image resolution (zero Skia pre-blur)
+                                    val detectedScale = detectedImgDims?.let { (iw, ih) ->
+                                        minOf(iw.toFloat() / pageW, ih.toFloat() / pageH).coerceIn(1.0f, 2.5f)
+                                    } ?: 1.5f
+                                    val srcFit = minOf(detectedScale, 1500f / pageW, 2100f / pageH)
+                                    val nativeW = (pageW * srcFit).toInt().coerceAtLeast(320)
+                                    val nativeH = (pageH * srcFit).toInt().coerceAtLeast(320)
+
+                                    val raw = Bitmap.createBitmap(nativeW, nativeH, Bitmap.Config.ARGB_8888)
+                                    raw.eraseColor(Color.WHITE)
+                                    page.render(raw, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+
+                                    val srcColor = if (target.grayscale) {
+                                        val gray = Bitmap.createBitmap(nativeW, nativeH, Bitmap.Config.ARGB_8888)
+                                        val c = Canvas(gray)
+                                        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                                            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                                        }
+                                        c.drawBitmap(raw, 0f, 0f, p)
+                                        raw.recycle()
+                                        gray
+                                    } else {
+                                        raw
                                     }
-                                    if (target.grayscale) {
-                                        matrix.postConcat(ColorMatrix().apply { setSaturation(0f) })
+
+                                    // 2. Compute true upscaled output dimensions (e.g. 1146x1684 * 2.0 -> 2292x3368)
+                                    val rawDstW = nativeW * scaleFactor
+                                    val rawDstH = nativeH * scaleFactor
+                                    val dstFit = minOf(1.0f, maxDimW / rawDstW, maxDimH / rawDstH)
+                                    val dstW = (rawDstW * dstFit).toInt().coerceAtLeast(nativeW)
+                                    val dstH = (rawDstH * dstFit).toInt().coerceAtLeast(nativeH)
+                                    val srStrength = (0.78f + (scaleFactor - 1.25f).coerceAtLeast(0f) * 0.34f)
+                                        .coerceIn(0.75f, 1.35f)
+
+                                    val srcPixels = IntArray(nativeW * nativeH)
+                                    srcColor.getPixels(srcPixels, 0, nativeW, 0, 0, nativeW, nativeH)
+                                    val dstPixels = IntArray(dstW * dstH)
+                                    val nativeOk = NativeKernelBridge.upscaleDocumentArgb(
+                                        src = srcPixels,
+                                        srcW = nativeW,
+                                        srcH = nativeH,
+                                        dst = dstPixels,
+                                        dstW = dstW,
+                                        dstH = dstH,
+                                        strength = srStrength,
+                                    )
+                                    if (nativeOk) {
+                                        srcColor.recycle()
+                                        Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888).apply {
+                                            setPixels(dstPixels, 0, dstW, 0, 0, dstW, dstH)
+                                        }
+                                    } else {
+                                        // Pure-Kotlin fallback (JVM tests or missing .so)
+                                        val scaled = Bitmap.createScaledBitmap(srcColor, dstW, dstH, true)
+                                        if (scaled !== srcColor) srcColor.recycle()
+                                        enhanceUpscaledDocumentBitmap(
+                                            src = scaled,
+                                            strength = (1.25f + (scaleFactor - 1.25f).coerceAtLeast(0f) * 0.55f)
+                                                .coerceIn(1.25f, 2.25f),
+                                        ).also {
+                                            if (it !== scaled) scaled.recycle()
+                                        }
                                     }
-                                    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                                        colorFilter = ColorMatrixColorFilter(matrix)
-                                    }
-                                    c.drawBitmap(raw, 0f, 0f, p)
-                                    raw.recycle()
-                                    enhanced
                                 } else {
-                                    raw
+                                    // Vector-text PDF or standard size compression
+                                    val effectiveScale = if (target.upscaleEnabled) {
+                                        scaleFactor * 1.5f
+                                    } else {
+                                        scaleFactor
+                                    }
+                                    val fit = minOf(effectiveScale, maxDimW.toFloat() / pageW, maxDimH.toFloat() / pageH)
+                                    val rw = (pageW * fit).toInt().coerceAtLeast(320)
+                                    val rh = (pageH * fit).toInt().coerceAtLeast(320)
+                                    val raw = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+                                    raw.eraseColor(Color.WHITE)
+                                    page.render(raw, null, null, renderMode)
+
+                                    if (target.grayscale) {
+                                        val gray = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+                                        val c = Canvas(gray)
+                                        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                                            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                                        }
+                                        c.drawBitmap(raw, 0f, 0f, p)
+                                        raw.recycle()
+                                        gray
+                                    } else {
+                                        raw
+                                    }
                                 }
 
-                                val jpegBytes = ByteArrayOutputStream().use { baos ->
-                                    processed.compress(Bitmap.CompressFormat.JPEG, jpegQuality, baos)
-                                    baos.toByteArray()
+                                val embedBitmap = if (jpegQuality >= 100) {
+                                    // Unconstrained lossless FlateDecode embed: zero JPEG text ringing or 4:2:0 color smudge!
+                                    processed
+                                } else {
+                                    val jpegBytes = ByteArrayOutputStream().use { baos ->
+                                        processed.compress(Bitmap.CompressFormat.JPEG, jpegQuality, baos)
+                                        baos.toByteArray()
+                                    }
+                                    processed.recycle()
+                                    BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
                                 }
-                                processed.recycle()
 
-                                val redecoded = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
                                 val info = PdfDocument.PageInfo.Builder(page.width, page.height, i + 1).create()
                                 val outPage = outDoc.startPage(info)
                                 outPage.canvas.drawBitmap(
-                                    redecoded,
+                                    embedBitmap,
                                     null,
                                     RectF(0f, 0f, page.width.toFloat(), page.height.toFloat()),
                                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
                                 )
                                 outDoc.finishPage(outPage)
-                                redecoded.recycle()
+                                embedBitmap.recycle()
                             }
                         }
                     }
@@ -551,6 +640,112 @@ class AndroidPdfEngine @Inject constructor(
             lastSize = outFile.length()
         }
         lastSize
+    }
+
+    /**
+     * Contrast-Adaptive Luminance Sharpening (CAS) + Saturation-Safe Document Cleanup.
+     *
+     * Designed specifically for mixed text + diagram + gradient screenshot/scan PDFs:
+     * 1. Extracts pure luminance (Y) so sharpening NEVER introduces RGB color fringing on colored boxes/logos.
+     * 2. Uses a tight 3x3 Gaussian kernel + local [minY, maxY] anti-halo clamping (CAS) so blurry screenshot
+     *    text, table borders, and diagram lines become razor-sharp without ugly white/black halos.
+     * 3. Leaves smooth gradients untouched (localContrast < 10) to avoid amplifying sky/cover JPEG banding.
+     * 4. Gently snaps near-white neutral paper haze to clean white and deepens dark neutral ink strokes
+     *    while leaving saturated colors & photos completely untouched.
+     */
+    private fun enhanceUpscaledDocumentBitmap(
+        src: Bitmap,
+        strength: Float,
+    ): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w < 4 || h < 4) return src
+
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        // Compact 1-byte-per-pixel luminance buffer (minimal heap footprint for 50+ page PDFs)
+        val luma = ByteArray(w * h)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            luma[i] = ((77 * r + 150 * g + 29 * b) shr 8).toByte()
+        }
+
+        val strengthFixed = (strength * 256f).toInt()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            val up = row - w
+            val down = row + w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                val c = luma[idx].toInt() and 0xFF
+                val n = luma[up + x].toInt() and 0xFF
+                val s = luma[down + x].toInt() and 0xFF
+                val l = luma[idx - 1].toInt() and 0xFF
+                val rN = luma[idx + 1].toInt() and 0xFF
+                val nw = luma[up + x - 1].toInt() and 0xFF
+                val ne = luma[up + x + 1].toInt() and 0xFF
+                val sw = luma[down + x - 1].toInt() and 0xFF
+                val se = luma[down + x + 1].toInt() and 0xFF
+
+                // Local 3x3 luminance bounds for Contrast-Adaptive anti-halo clamping
+                var minY = c
+                var maxY = c
+                if (n < minY) minY = n else if (n > maxY) maxY = n
+                if (s < minY) minY = s else if (s > maxY) maxY = s
+                if (l < minY) minY = l else if (l > maxY) maxY = l
+                if (rN < minY) minY = rN else if (rN > maxY) maxY = rN
+                if (nw < minY) minY = nw else if (nw > maxY) maxY = nw
+                if (ne < minY) minY = ne else if (ne > maxY) maxY = ne
+                if (sw < minY) minY = sw else if (sw > maxY) maxY = sw
+                if (se < minY) minY = se else if (se > maxY) maxY = se
+
+                val localContrast = maxY - minY
+                val p = pixels[idx]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                val maxRgb = maxOf(r, g, b)
+                val minRgb = minOf(r, g, b)
+                val chroma = maxRgb - minRgb
+
+                // 1. Tight 3x3 Gaussian-weighted luminance blur for fine text strokes & diagram lines
+                val blurY = ((nw + ne + sw + se) + ((n + s + l + rN) shl 1) + (c shl 2) + 8) shr 4
+
+                var targetY = c
+                if (localContrast >= 10) {
+                    val detail = c - blurY
+                    // Scale sharpening smoothly with local contrast; clamp tightly to avoid halos
+                    val rawSharp = c + ((detail * strengthFixed) shr 8)
+                    val overshoot = if (chroma <= 24) 16 else 10
+                    targetY = rawSharp.coerceIn((minY - overshoot).coerceAtLeast(0), (maxY + overshoot).coerceAtMost(255))
+                }
+
+                // 2. Saturation-safe paper white-point & dark neutral text ink refinement
+                if (chroma <= 18 && targetY >= 240) {
+                    // Lift muddy JPEG screenshot paper background cleanly toward pure white
+                    targetY = (targetY + ((255 - targetY) * 2) / 3).coerceAtMost(255)
+                } else if (chroma <= 26 && targetY <= 115 && localContrast >= 16) {
+                    // Deepen soft grey screenshot text ink into crisp dark text (untouched on blue/colored graphics!)
+                    targetY = ((targetY * 84) / 100).coerceAtLeast(0)
+                }
+
+                val deltaY = targetY - c
+                if (deltaY != 0) {
+                    val nr = (r + deltaY).coerceIn(0, 255)
+                    val ng = (g + deltaY).coerceIn(0, 255)
+                    val nb = (b + deltaY).coerceIn(0, 255)
+                    pixels[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                }
+            }
+        }
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
     }
 
     override suspend fun flattenRedactPdf(

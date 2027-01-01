@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -348,9 +349,67 @@ fun ExpressiveMorphingTonalButton(
         colors = colors,
         border = border,
         contentPadding = contentPadding,
-        modifier = modifier.defaultMinSize(minHeight = 40.dp),
+        modifier = modifier.defaultMinSize(minHeight = 44.dp),
         content = content,
     )
+}
+
+/**
+ * Uniform-dimension Material 3 Expressive button row for AlertDialogs.
+ * Guarantees Cancel and Save/Delete/Confirm buttons share the exact same width and height (48.dp)
+ * with pill <-> rounded-square press morphing.
+ */
+@Composable
+fun ExpressiveDialogActionRow(
+    dismissText: String = "Cancel",
+    onDismiss: () -> Unit,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
+    isDestructive: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ExpressiveMorphingTonalButton(
+            onClick = onDismiss,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+        ) {
+            Text(
+                text = dismissText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        ExpressiveMorphingButton(
+            onClick = onConfirm,
+            enabled = confirmEnabled,
+            colors = if (isDestructive) {
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                )
+            } else {
+                ButtonDefaults.buttonColors()
+            },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+        ) {
+            Text(
+                text = confirmText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /**

@@ -58,7 +58,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>📄 Complete Free PDF Toolkit</h3>
-      <p>Edit, live-crop, sign, rotate without clipping, split, merge, compress strictly below original size, password-lock/unlock on disk, convert to archival <b>PDF/A-1b</b>, and export to <b>TXT / PNG / JPG / JPEG</b> — 100% free and offline.</p>
+      <p>Edit, gallery-crop, sign with encrypted presets, <b>upscale via offline Rust Super-Resolution</b>, organize, split, merge, compress with toggleable target max size, password-lock/unlock on disk, convert to archival <b>PDF/A-1b</b>, and export to <b>TXT / PNG / JPG / JPEG</b> — 100% free and offline.</p>
     </td>
   </tr>
   <tr>
@@ -67,8 +67,8 @@
       <p>No reversible overlays and <b>zero Gaussian blur</b>. Bakes permanent <code>SolidMask</code> &amp; <code>Mosaic</code> pixels, strips metadata, proves <b><code>0 hidden chars</code></b>, and locks private PDFs in an AES-256-GCM <code>FLAG_SECURE</code> Biometric Vault.</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🎨 Smooth Material 3 Expressive &amp; Monet</h3>
-      <p>Silky animated transitions between <b>Monet Dynamic Color</b>, <b>8 custom Accent Palettes</b>, and Dark-only <b>AMOLED True Black</b>, floating pill NavBar &amp; NavRail, and adaptive portrait/landscape layouts.</p>
+      <h3>🎨 Material 3 Expressive · Android 17</h3>
+      <p>Shape-morphing buttons, connected button groups, ✓/✕ switches, squiggly progress indicators, smooth animated transitions across <b>Monet Dynamic Color</b>, <b>8 custom Accent Palettes</b>, and <b>AMOLED True Black</b>, plus adaptive floating NavBar &amp; tablet NavRails.</p>
     </td>
   </tr>
 </table>
@@ -131,8 +131,8 @@
       <h3>📷 CleanScan — Scanner &amp; Library</h3>
       <ul>
         <li><b>Quick Scan App Shortcut:</b> Long-press the CleanScan icon to jump straight into the on-device ML Kit Document Scanner.</li>
-        <li><b>Offline PDF Library:</b> Real <code>PdfRenderer</code> thumbnails, auto-PDF photo import, Room <code>@Fts4</code> offline OCR search, and storage-backed SAF references.</li>
-        <li><b>Expressive Controls:</b> Animated M3E <code>+</code> ↔ <code>×</code> floating menu (<i>Scan · Import PDF · Import Image · Select</i>), multi-select bulk Share/Delete, and long-press bottom-up sheet (<i>Edit · Save · Rename · Vault · Share · Delete</i>).</li>
+        <li><b>Unlimited Photo-to-PDF &amp; Offline Library:</b> Convert any number of gallery photos into an offline PDF with an M3E shape-morphing <i>"Working on it..."</i> loader transforming into the Save dialog, real <code>PdfRenderer</code> thumbnails, human-readable <code>KB</code>/<code>MB</code> sizes, Room <code>@Fts4</code> OCR search, and storage-backed SAF references.</li>
+        <li><b>Expressive Controls &amp; Tablet NavRail:</b> Animated M3E <code>+</code> ↔ <code>×</code> floating menu with full-screen scrim (<i>Scan · Import PDF · Import Image · Select</i>), multi-select bulk Share/Delete, long-press bottom-up sheet (<i>Edit · Save · Rename · Vault · Share · Delete</i>), and a clean tablet NavRail with aligned brand header.</li>
       </ul>
     </td>
     <td width="50%" valign="top">
@@ -148,19 +148,19 @@
     <td width="50%" valign="top">
       <h3>🛠️ CleanScan PDF — Edit &amp; Organize</h3>
       <ul>
-        <li><b>Edit PDF:</b> Add/edit Text (font, size, color), Images, Shapes (Rect, Oval, Line, Arrow), Freehand Ink, Handwritten <b>Sign PDF</b> pad, and <b>Live Crop PDF</b> with real-time miniature &amp; canvas preview.</li>
-        <li><b>Organize PDF:</b> Reorder pages, <b>content-preserving 90° rotation</b>, duplicate, delete (with last-page safety guard), and insert blank pages.</li>
-        <li><b>Split &amp; Merge:</b> Multi-range (<code>1-4, 5-8, 9-12</code>) &amp; Every-N Split + Multi-file Merge with a <b>Result &amp; Continuation Sheet</b> (<i>Open · Save Copy via SAF · Share · Library sync</i>).</li>
-        <li><b>Live Undo / Redo:</b> Instant live preview with Undo/Redo/Save and dirty-state Back confirmation.</li>
+        <li><b>Edit PDF &amp; Visual Crop:</b> Add/edit Text (font, size, color), Images, Shapes (Rect, Oval, Line, Arrow), Freehand Ink, and a <b>Gallery-Style Visual Crop PDF</b> editor directly on the page canvas (<i>No Crop · Trim 5% · Trim 10% · Apply to All Pages</i>).</li>
+        <li><b>Sign PDF &amp; Encrypted Presets:</b> Unified <b>Crop &amp; Move Image + Draw Ink</b> signature canvas (<code>FLAG_SECURE</code>), <b>Apply on all pages</b>, and reusable <b>Android Keystore AES-256-GCM Signature Presets</b> (isolated from Vault PDFs) with instant <i>Use from Presets</i> loading.</li>
+        <li><b>Organize PDF:</b> Dedicated page cards with <b><code>+ Add Page ▾</code></b> (<i>Blank Page</i> &amp; <i>From Image</i>), separate <b>90° CCW &amp; 90° CW</b> rotation, reorder, compact <code>+1</code> duplicate, and animated red <i>"Deleted"</i> page removal.</li>
+        <li><b>Split, Merge &amp; Live Undo/Redo:</b> Multi-range (<code>1-4, 5-8, 9-12</code>) &amp; Every-N Split + Multi-file Merge with a <b>Result &amp; Continuation Sheet</b> (<i>Open · Save Copy via SAF · Share · Library sync</i>), live Undo/Redo/Save, and dirty-state Back confirmation.</li>
       </ul>
     </td>
     <td width="50%" valign="top">
-      <h3>⚙️ CleanScan PDF — Protect &amp; Convert</h3>
+      <h3>⚙️ CleanScan PDF — Optimize, Protect &amp; Convert</h3>
       <ul>
+        <li><b>Rust Document Super-Resolution (Upscale PDF):</b> Native 3-pass offline super-resolution (structure-tensor edge-directed bicubic + two-color sub-pixel text/diagram contour reconstruction + Bayer anti-banding + lossless <code>FlateDecode</code> output, up to <code>3.0x</code>) paired with a toggleable <b>Target Max Size</b> limit, Grayscale ink saver, and Name → Folder Save flow.</li>
         <li><b>Password Protect &amp; Unlock:</b> Real on-disk PDF encryption &amp; decryption with strict conditional UI (Lock vs. Unlock mutual exclusion + dedicated Unlock Card).</li>
         <li><b>Metadata &amp; Digital Signatures:</b> Metadata Inspector &amp; Scrubber and locked-Amber <b>Digitally Signed PDF</b> copy-on-edit banner.</li>
-        <li><b>Optimize &amp; Convert:</b> Target-KB compressor (strictly capped under original PDF size + Grayscale ink saver), archival <b>PDF/A-1b</b>, <b>Make PDF OCR-Readable</b>, separate <b><code>.txt</code> Export Save Flow</b> (auto-OCR when needed), and separate <b>Image Export Save Flow</b> supporting <b>PNG · JPG · JPEG</b> (Gallery + SAF + Share).</li>
-        <li><b>Optional Dual Launcher:</b> Independent <code>CleanScan PDF</code> icon (<code>taskAffinity</code>), external <code>ACTION_VIEW</code> onboarding bypass, and Light / Sepia / Night reading modes.</li>
+        <li><b>Convert &amp; Adaptive Studio:</b> Archival <b>PDF/A-1b</b>, <b>Make PDF OCR-Readable</b>, separate <b><code>.txt</code> Export</b> &amp; <b>PNG / JPG / JPEG Image Export</b> flows, lossless PNG viewer previews, floating left <b>Tool NavRail</b> on tablets, optional dual <code>CleanScan PDF</code> launcher (<code>taskAffinity</code>), and Light / Sepia / Night reading modes.</li>
       </ul>
     </td>
   </tr>
@@ -224,7 +224,7 @@ flowchart TD
     TASK[":core:tasks (WorkManager + Atomic Staging)"]
     DATA[":core:data (Room WAL + FTS4 + DataStore)"]
     MEDIA[":core:engine-media (ML Kit + Image/Redaction)"]
-    PDFENG[":core:engine-pdf (PdfRenderer + Crypto + PDF/A)"]
+    PDFENG[":core:engine-pdf (PdfRenderer + Rust SR + Crypto + PDF/A)"]
     NAT[":core:engine-native (Rust 16KB ELF Core)"]
 
     APP --> ONB & SCAN & PDFUI & TASK & DATA & MEDIA & PDFENG & NAT
@@ -232,7 +232,7 @@ flowchart TD
     TASK --> DOM & DATA
     DATA --> DOM
     MEDIA --> DOM
-    PDFENG --> DOM
+    PDFENG --> DOM & NAT
     NAT --> DOM
 ```
 
@@ -248,24 +248,25 @@ flowchart TD
 | [ADR-005](DECISIONS.md#adr-005-irreversible-solidmask--mosaic-only-ban-gaussian-blur) | Irreversible `SolidMask` & `Mosaic` baking only (Gaussian blur banned) |
 | [ADR-008](DECISIONS.md#adr-008-digitally-signed-pdf-detection--copy-on-edit-preservation) | Digitally signed PDF detection with locked-Amber copy-on-edit protection |
 | [ADR-011](DECISIONS.md#adr-011-material-3-expressive--monet-dynamic-color--locked-semantic-tokens) | Material 3 Expressive + Monet dynamic color + locked semantic colors + reduced motion |
-| [ADR-012](DECISIONS.md#adr-012-frictionless-welcome--optional-permissions-with-action_view-bypass) | Frictionless Welcome → Optional Setup with external `ACTION_VIEW` bypass |
+| [ADR-018](DECISIONS.md#adr-018-universal-first-run-onboarding-enforcement-across-all-entry-points) | Universal first-run onboarding across main launcher, Quick Scan shortcut, and PDF Studio intents |
+| [ADR-019](DECISIONS.md#adr-019-native-rust-document-super-resolution--lossless-pdf-upscaling) | Native 3-pass Rust Document Super-Resolution + 1:1 source-DPI detection + lossless `FlateDecode` upscaling |
 
 ```text
 CleanScan/
-├── app/                         # Hilt DI, dual host Activities, Scan shortcut, manifest & 16 KB audits
+├── app/                         # Hilt DI, dual host Activities, Scan shortcut, CleanScan Beta suffix, manifest & 16 KB audits
 ├── feature/
 │   ├── onboarding/              # Adaptive Welcome → Illustrated Zero-Permission Setup
-│   ├── scanner/                 # M3E Library, KYC Redactor, FLAG_SECURE Vault, Settings & About
-│   └── pdf-studio/              # Tiled PDF Viewer, Edit/Live Crop/Sign, Organize/Split/Merge, Protect, Convert
+│   ├── scanner/                 # M3E Library, Unlimited Photo-to-PDF, KYC Redactor, FLAG_SECURE Vault, Settings & About
+│   └── pdf-studio/              # Tiled PDF Viewer, Visual Crop, Sign & Encrypted Presets, Organize, Rust SR Upscale, Protect, Convert
 ├── core/
-│   ├── designsystem/            # Smooth animated Monet + 8 custom accents, AMOLED Black, Floating NavBar/Rail
-│   ├── domain/                  # Pure Kotlin JVM models, capabilities resolver, split parser, engine contracts
+│   ├── designsystem/            # Material 3 Expressive kit (✓/✕ switches, morphing buttons, wavy bars, Monet + 8 accents, NavBar/Rails)
+│   ├── domain/                  # Pure Kotlin JVM models, capabilities resolver, upscale budget, signature preset rules, split parser
 │   ├── tasks/                   # Room-backed WorkManager task orchestrator, atomic staging commits
-│   ├── data/                    # Room DB (WAL + @Fts4), DataStore preferences, Keystore + Biometric vault metadata
+│   ├── data/                    # Room DB (WAL + @Fts4), DataStore preferences, Keystore Vault & isolated Signature Preset storage
 │   ├── engine-media/            # ML Kit Doc Scanner, bundled OCR v2, Barcode/QR, image filters, EXIF scrub
-│   ├── engine-pdf/              # PdfRenderer/PdfDocument adapter, LRU cache, signature detector, RC4-128 & PDF/A-1b
+│   ├── engine-pdf/              # PdfRenderer/PdfDocument adapter, source-DPI detection, Rust SR upscale, RC4-128 & PDF/A-1b
 │   └── engine-native/           # 16 KB ELF-aligned Rust native kernel bridge (libcleanscan_core.so)
-├── native/cleanscan_core/       # Zero-dependency Rust crate (Magic Color, SolidMask/Mosaic, JPEG scrub, SHA-256)
+├── native/cleanscan_core/       # Zero-dependency Rust crate (3-pass Document SR, Magic Color, SolidMask/Mosaic, JPEG scrub, SHA-256)
 ├── docs/assets/                 # App icons, 3D Android icon, animated hero/dividers, real screenshots & demo.gif
 └── AGENTS.md / RULES.md / DESIGN_SYSTEM.md / ARCHITECTURE.md / DECISIONS.md / PROJECT_STATUS.md
 ```
@@ -276,7 +277,7 @@ CleanScan/
 
 ## 🔧 Build Locally
 
-**Prerequisites:** JDK 17+, Android SDK (`compileSdk 36`, Build-Tools `36.0.0`), Gradle wrapper.
+**Prerequisites:** JDK 17+, Android SDK (`compileSdk 37` / Android 17, Build-Tools `37.0.0`), Gradle wrapper. Debug builds use the `com.arijeet.cleanscan.beta` (`CleanScan Beta`) application ID so they install side-by-side with release builds.
 
 ```powershell
 # Run all JVM unit tests & Android lint checks

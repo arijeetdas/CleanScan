@@ -10,7 +10,10 @@
 
 #![allow(non_snake_case)]
 
+mod upscale;
+
 use core::ffi::c_void;
+pub use upscale::upscale_document_argb;
 
 /// Applies Magic Color contrast & brightness boost in-place over ARGB8888 pixels.
 pub fn apply_magic_color_argb(pixels: &mut [u32]) {
@@ -208,11 +211,11 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
-// --- Minimal JNI Entrypoint for Android :core:engine-native ---
+// --- Minimal JNI Entrypoints for Android :core:engine-native ---
 
 #[no_mangle]
 pub extern "C" fn cleanscan_native_version() -> i32 {
-    1
+    2
 }
 
 #[no_mangle]
@@ -221,6 +224,63 @@ pub extern "system" fn Java_com_arijeet_cleanscan_core_engine_nativecore_NativeK
     _class: *mut c_void,
 ) -> i32 {
     cleanscan_native_version()
+}
+
+/// Zero-dependency JNI bridge for Document Super-Resolution (`IntArray` -> `IntArray`).
+/// Verified JNINativeInterface vtable indices (from NDK jni.h / JNI 1.6 spec):
+/// - 171: GetArrayLength(JNIEnv*, jarray) -> jsize
+/// - 203: GetIntArrayRegion(JNIEnv*, jintArray, jsize, jsize, jint*)
+/// - 211: SetIntArrayRegion(JNIEnv*, jintArray, jsize, jsize, const jint*)
+#[no_mangle]
+pub extern "system" fn Java_com_arijeet_cleanscan_core_engine_nativecore_NativeKernelBridge_nativeUpscaleDocumentArgb(
+    env: *mut c_void,
+    _class: *mut c_void,
+    src_array: *mut c_void,
+    src_w: i32,
+    src_h: i32,
+    dst_array: *mut c_void,
+    dst_w: i32,
+    dst_h: i32,
+    strength: f32,
+) -> i32 {
+    if env.is_null() || src_array.is_null() || dst_array.is_null() {
+        return -1;
+    }
+    if src_w < 2 || src_h < 2 || dst_w < 2 || dst_h < 2 {
+        return -2;
+    }
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let Some(src_need) = sw.checked_mul(sh) else { return -3 };
+    let Some(dst_need) = dw.checked_mul(dh) else { return -3 };
+
+    type GetArrayLengthFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
+    type GetIntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i32);
+    type SetIntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *const i32);
+
+    unsafe {
+        let vtable = *(env as *const *const *const c_void);
+        let get_len: GetArrayLengthFn = core::mem::transmute(*vtable.add(171));
+        let get_region: GetIntArrayRegionFn = core::mem::transmute(*vtable.add(203));
+        let set_region: SetIntArrayRegionFn = core::mem::transmute(*vtable.add(211));
+
+        let src_len = get_len(env, src_array);
+        let dst_len = get_len(env, dst_array);
+        if src_len < src_need as i32 || dst_len < dst_need as i32 {
+            return -4;
+        }
+
+        let mut src_buf = vec![0u32; src_need];
+        get_region(env, src_array, 0, src_need as i32, src_buf.as_mut_ptr() as *mut i32);
+
+        let mut dst_buf = vec![0u32; dst_need];
+        upscale_document_argb(&src_buf, sw, sh, &mut dst_buf, dw, dh, strength);
+
+        set_region(env, dst_array, 0, dst_need as i32, dst_buf.as_ptr() as *const i32);
+    }
+    0
 }
 
 #[cfg(test)]

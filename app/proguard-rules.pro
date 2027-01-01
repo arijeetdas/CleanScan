@@ -25,6 +25,11 @@
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.internal.mlkit_**
 
+# Preserve JNI bridge class & native methods matching libcleanscan_core.so symbol names
+-keep class com.arijeet.cleanscan.core.engine.nativecore.NativeKernelBridge {
+    native <methods>;
+}
+
 # Strip verbose debug logs in release builds
 -assumenosideeffects class android.util.Log {
     public static int d(...);

@@ -291,16 +291,25 @@ fun ExpressiveFloatingNavRail(
     selectedId: String,
     onSelect: (ExpressiveNavItem) -> Unit,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
             .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(start = 12.dp, top = 16.dp, bottom = 16.dp, end = 6.dp),
-        contentAlignment = Alignment.Center,
+            .padding(start = 12.dp, top = 9.dp, bottom = 16.dp, end = 6.dp),
     ) {
+        if (header != null) {
+            Box(
+                modifier = Modifier.align(Alignment.TopCenter),
+                contentAlignment = Alignment.Center,
+            ) {
+                header()
+            }
+        }
         Surface(
+            modifier = Modifier.align(Alignment.Center),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 4.dp,
@@ -366,6 +375,104 @@ fun ExpressiveFloatingNavRail(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive Floating Tool Rail for Medium/Expanded tablets & foldables in PDF Studio.
+ * Pure tappable vertical action buttons (Edit / Organize / Protect / Convert) with no persistent
+ * active-tab selector, matching ExpressiveFloatingNavRail's visual capsule language.
+ */
+@Composable
+fun ExpressiveFloatingToolRail(
+    items: List<ExpressiveNavItem>,
+    onSelect: (ExpressiveNavItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                items.forEach { item ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+
+                    val pressBg by animateColorAsState(
+                        targetValue = if (pressed) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(120),
+                        label = "tool_rail_bg_${item.id}",
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = if (pressed) 0.90f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "tool_rail_scale_${item.id}",
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = pressBg,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .graphicsLayer(scaleX = scale, scaleY = scale)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                enabled = item.enabled,
+                                role = Role.Button,
+                                onClick = { onSelect(item) },
+                            )
+                            .alpha(if (item.enabled) 1f else 0.38f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 68.dp, minHeight = 58.dp)
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

@@ -8,6 +8,7 @@ import com.arijeet.cleanscan.core.domain.engine.PdfEngine
 import com.arijeet.cleanscan.core.domain.model.Document
 import com.arijeet.cleanscan.core.domain.model.DocumentPage
 import com.arijeet.cleanscan.core.domain.model.DocumentType
+import com.arijeet.cleanscan.core.domain.model.FileSizeFormatter
 import com.arijeet.cleanscan.core.domain.model.NormalizedPoint
 import com.arijeet.cleanscan.core.domain.model.NormalizedRect
 import com.arijeet.cleanscan.core.domain.model.OcrElement
@@ -40,6 +41,7 @@ import com.arijeet.cleanscan.core.domain.repository.SignaturePresetRepository
 import java.util.UUID
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -148,6 +150,8 @@ data class PdfStudioUiState(
     val readingMode: ReadingMode = ReadingMode.LIGHT,
     val isSignedReadOnlyLock: Boolean = false,
     val organizerPages: List<OrganizerPageItem> = emptyList(),
+    val deletingPageUids: Set<String> = emptySet(),
+    val collapsingPageUids: Set<String> = emptySet(),
     val originalSnapshot: PdfEditSnapshot? = null,
     val undoStack: List<PdfEditSnapshot> = emptyList(),
     val redoStack: List<PdfEditSnapshot> = emptyList(),
@@ -337,6 +341,8 @@ class PdfStudioViewModel @Inject constructor(
                                 wasUnlockedInSession = false,
                                 passwordError = null,
                                 organizerPages = emptyList(),
+                                deletingPageUids = emptySet(),
+                                collapsingPageUids = emptySet(),
                                 originalSnapshot = null,
                                 undoStack = emptyList(),
                                 redoStack = emptyList(),
@@ -372,6 +378,8 @@ class PdfStudioViewModel @Inject constructor(
                             pageLinksBySourceIndex = emptyMap(),
                             isSignedReadOnlyLock = meta.signatureInfo.isDigitallySigned,
                             organizerPages = pages,
+                            deletingPageUids = emptySet(),
+                            collapsingPageUids = emptySet(),
                             originalSnapshot = initialSnap,
                             undoStack = emptyList(),
                             redoStack = emptyList(),
@@ -465,7 +473,7 @@ class PdfStudioViewModel @Inject constructor(
                         pdfEngine.renderPagePreview(
                             pdfPath = path,
                             pageIndex = srcIdx,
-                            maxWidthPx = 1440,
+                            maxWidthPx = 2200,
                             readingMode = mode,
                         )
                     }.onSuccess { bytes ->
@@ -484,11 +492,11 @@ class PdfStudioViewModel @Inject constructor(
         }
     }
 
-    private fun extractTextAndLinksForPage(sourceIndex: Int, jpegBytes: ByteArray) {
+    private fun extractTextAndLinksForPage(sourceIndex: Int, previewBytes: ByteArray) {
         viewModelScope.launch {
             runCatching {
                 val tempFile = withContext(Dispatchers.IO) {
-                    File.createTempFile("pdf_ocr_$sourceIndex", ".jpg").apply { writeBytes(jpegBytes) }
+                    File.createTempFile("pdf_ocr_$sourceIndex", ".png").apply { writeBytes(previewBytes) }
                 }
                 try {
                     val ocr = ocrEngine.recognizeImage(tempFile.absolutePath)
@@ -728,8 +736,45 @@ class PdfStudioViewModel @Inject constructor(
         if (index !in _uiState.value.organizerPages.indices) return
         mutateWithUndo { state ->
             val list = state.organizerPages.toMutableList()
-            list.removeAt(index)
-            state.copy(organizerPages = list)
+            val removed = list.removeAt(index)
+            state.copy(
+                organizerPages = list,
+                deletingPageUids = state.deletingPageUids - removed.uid,
+                collapsingPageUids = state.collapsingPageUids - removed.uid,
+            )
+        }
+    }
+
+    /**
+     * Two-phase animated page removal for Organize PDF:
+     * 1. Turns the page container red ("Deleted") immediately and holds it for 1.5s.
+     * 2. Triggers vertical collapse so lower pages smoothly rise up, then removes the page.
+     */
+    fun requestDeletePageWithAnimation(uid: String) {
+        val current = _uiState.value
+        if (uid in current.deletingPageUids || uid in current.collapsingPageUids) return
+        val remainingActive = current.organizerPages.count {
+            it.uid !in current.deletingPageUids && it.uid !in current.collapsingPageUids
+        }
+        if (remainingActive <= 1) return
+        if (current.organizerPages.none { it.uid == uid }) return
+
+        _uiState.update { it.copy(deletingPageUids = it.deletingPageUids + uid) }
+        viewModelScope.launch {
+            delay(1500L)
+            _uiState.update { it.copy(collapsingPageUids = it.collapsingPageUids + uid) }
+            delay(360L)
+            val idx = _uiState.value.organizerPages.indexOfFirst { it.uid == uid }
+            if (idx >= 0 && _uiState.value.organizerPages.size > 1) {
+                removePage(idx)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        deletingPageUids = it.deletingPageUids - uid,
+                        collapsingPageUids = it.collapsingPageUids - uid,
+                    )
+                }
+            }
         }
     }
 
@@ -819,11 +864,11 @@ class PdfStudioViewModel @Inject constructor(
                                 val bytes = pdfEngine.renderPagePreview(
                                     pdfPath = sourcePath,
                                     pageIndex = item.sourcePageIndex,
-                                    maxWidthPx = 1440,
+                                    maxWidthPx = 1800,
                                     readingMode = ReadingMode.LIGHT,
                                 )
                                 val tmp = withContext(Dispatchers.IO) {
-                                    File.createTempFile("ocr_embed_$outIdx", ".jpg").apply { writeBytes(bytes) }
+                                    File.createTempFile("ocr_embed_$outIdx", ".png").apply { writeBytes(bytes) }
                                 }
                                 try {
                                     val res = ocrEngine.recognizeImage(tmp.absolutePath)
@@ -1120,7 +1165,7 @@ class PdfStudioViewModel @Inject constructor(
                         busyLabel = "",
                         originalSnapshot = s.currentSnapshot,
                         lastOutputPdfPath = outFile.absolutePath,
-                        lastMessage = "Saved ${outFile.name} (${transforms.size}p · ${(bytes / 1024L).coerceAtLeast(1)} KB)",
+                        lastMessage = "Saved ${outFile.name} (${transforms.size}p · ${FileSizeFormatter.formatBytes(bytes)})",
                     )
                 }
             }.onFailure { err ->
@@ -1368,23 +1413,130 @@ class PdfStudioViewModel @Inject constructor(
         }
     }
 
+    fun stageOptimizeToCache(
+        cacheDir: File,
+        onReady: (tempPath: String, suggestedName: String, sizeBytes: Long, pageCount: Int, dialogTitle: String) -> Unit,
+    ) {
+        val path = _uiState.value.activePdfPath ?: return
+        val state = _uiState.value
+        val budget = state.upscaleBudget
+        val effectiveUpscale = state.upscaleEnabled && budget.canUpscaleWithinLimit
+        val factor = if (effectiveUpscale) budget.effectiveUpscaleFactor else 1.0f
+        val targetLabel = FileSizeFormatter.formatKb(state.targetCompressKb)
+        viewModelScope.launch {
+            val actionLabel = when {
+                effectiveUpscale && state.compressEnabled -> {
+                    val fx = String.format(java.util.Locale.US, "%.2fx", factor)
+                    "Upscaling ($fx) within <= $targetLabel…"
+                }
+                effectiveUpscale -> {
+                    val fx = String.format(java.util.Locale.US, "%.2fx", factor)
+                    "Upscaling PDF ($fx)…"
+                }
+                state.compressEnabled -> "Compressing to <= $targetLabel…"
+                else -> "Optimizing PDF…"
+            }
+            _uiState.update { it.copy(isBusy = true, busyLabel = actionLabel) }
+            val baseStem = state.metadata?.title
+                ?.substringBeforeLast('.')
+                ?.replace(Regex("""[^\w\- ]"""), "_")
+                ?.trim()
+                ?.take(32)
+                ?.ifBlank { null }
+                ?: File(path).nameWithoutExtension.take(32).ifBlank { "CleanScan_Document" }
+            val suffix = when {
+                effectiveUpscale && state.compressEnabled -> "Upscaled"
+                effectiveUpscale -> "Upscaled"
+                state.compressEnabled -> "Compressed"
+                else -> "Grayscale"
+            }
+            val suggestedName = "${baseStem}_$suffix"
+            val dialogTitle = when {
+                effectiveUpscale && state.compressEnabled -> "Save Upscaled & Compressed PDF"
+                effectiveUpscale -> "Save Upscaled PDF"
+                state.compressEnabled -> "Save Compressed PDF"
+                else -> "Save Optimized PDF"
+            }
+            val stageDir = File(cacheDir, "staged_optimize").apply { mkdirs() }
+            val tempFile = File(stageDir, "opt_${UUID.randomUUID()}.pdf")
+            runCatching {
+                val bytes = pdfEngine.compressToTarget(
+                    sourcePath = path,
+                    outputPath = tempFile.absolutePath,
+                    target = PdfCompressTarget(
+                        maxBytes = state.targetCompressKb.toLong() * 1024L,
+                        grayscale = state.compressGrayscale,
+                        enforceMaxBytes = state.compressEnabled,
+                        upscaleEnabled = effectiveUpscale,
+                        upscaleFactor = factor,
+                    ),
+                )
+                val pages = state.livePageCount.coerceAtLeast(1)
+                Pair(bytes, pages)
+            }.onSuccess { (bytes, pages) ->
+                _uiState.update { it.copy(isBusy = false, busyLabel = "") }
+                onReady(tempFile.absolutePath, suggestedName, bytes, pages, dialogTitle)
+            }.onFailure { err ->
+                runCatching { tempFile.delete() }
+                _uiState.update { it.copy(isBusy = false, busyLabel = "", lastMessage = err.message ?: "Optimization failed") }
+            }
+        }
+    }
+
+    fun commitSavedPdfUriToLibrary(
+        savedStorageUri: String,
+        title: String,
+        sizeBytes: Long,
+        pageCount: Int,
+    ) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val docId = UUID.randomUUID().toString()
+            documentRepository.upsertDocument(
+                document = Document(
+                    id = docId,
+                    title = title.ifBlank { "CleanScan_Document" },
+                    docType = DocumentType.IMPORTED_PDF,
+                    folder = "PDFs",
+                    filePath = savedStorageUri,
+                    sizeBytes = sizeBytes.coerceAtLeast(1L),
+                    pageCount = pageCount.coerceAtLeast(1),
+                    isVaultLocked = false,
+                    isDigitallySigned = false,
+                    createdAtEpochMs = now,
+                    updatedAtEpochMs = now,
+                ),
+                pages = listOf(
+                    DocumentPage(
+                        id = UUID.randomUUID().toString(),
+                        documentId = docId,
+                        pageIndex = 0,
+                        sourcePath = savedStorageUri,
+                        ocrText = "",
+                    ),
+                ),
+            )
+        }
+    }
+
     fun compressToCopy(outputDir: File) {
         val path = _uiState.value.activePdfPath ?: return
         val state = _uiState.value
         val budget = state.upscaleBudget
         val effectiveUpscale = state.upscaleEnabled && budget.canUpscaleWithinLimit
         val factor = if (effectiveUpscale) budget.effectiveUpscaleFactor else 1.0f
+        val targetLabel = FileSizeFormatter.formatKb(state.targetCompressKb)
         viewModelScope.launch {
             val actionLabel = when {
                 effectiveUpscale && state.compressEnabled -> {
                     val fx = String.format(java.util.Locale.US, "%.2fx", factor)
-                    "Upscaling ($fx) within <= ${state.targetCompressKb} KB…"
+                    "Upscaling ($fx) within <= $targetLabel…"
                 }
                 effectiveUpscale -> {
                     val fx = String.format(java.util.Locale.US, "%.2fx", factor)
                     "Upscaling PDF ($fx)…"
                 }
-                state.compressEnabled -> "Compressing to <= ${state.targetCompressKb} KB…"
+                state.compressEnabled -> "Compressing to <= $targetLabel…"
                 else -> "Optimizing PDF…"
             }
             _uiState.update { it.copy(isBusy = true, busyLabel = actionLabel) }
@@ -1423,7 +1575,7 @@ class PdfStudioViewModel @Inject constructor(
                                 state.compressEnabled -> "Compressed PDF Saved"
                                 else -> "Optimized PDF Saved"
                             },
-                            summary = "Final size: ${(output.sizeBytes / 1024L).coerceAtLeast(1)} KB · Added to Library",
+                            summary = "Final size: ${FileSizeFormatter.formatBytes(output.sizeBytes)} · Added to Library",
                             outputs = listOf(output),
                         ),
                     )
@@ -1769,7 +1921,7 @@ class PdfStudioViewModel @Inject constructor(
                         isBusy = false,
                         busyLabel = "",
                         lastOutputPdfPath = outFile.absolutePath,
-                        lastMessage = "Unlocked PDF saved: ${outFile.name} (${(bytes / 1024L).coerceAtLeast(1)} KB)",
+                        lastMessage = "Unlocked PDF saved: ${outFile.name} (${FileSizeFormatter.formatBytes(bytes)})",
                     )
                 }
                 openPdf(outFile.absolutePath)
@@ -2197,7 +2349,7 @@ class PdfStudioViewModel @Inject constructor(
                         isBusy = false,
                         busyLabel = "",
                         lastOutputPdfPath = outFile.absolutePath,
-                        lastMessage = "Created ${outFile.name} (${(bytes / 1024L).coerceAtLeast(1)} KB)",
+                        lastMessage = "Created ${outFile.name} (${FileSizeFormatter.formatBytes(bytes)})",
                     )
                 }
                 openPdf(outFile.absolutePath)

@@ -14,6 +14,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,6 +37,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -167,7 +170,9 @@ import com.arijeet.cleanscan.core.designsystem.components.CautionSignedBadge
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfHeaderTitle
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveConnectedButtonGroup
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveDialogActionRow
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingToolDock
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingToolRail
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingButton
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingFilterChip
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingIconButton
@@ -181,6 +186,7 @@ import com.arijeet.cleanscan.core.designsystem.components.PrivacyTrustBadge
 import com.arijeet.cleanscan.core.designsystem.theme.CleanScanMonoMetricStyle
 import com.arijeet.cleanscan.core.designsystem.theme.LocalCleanScanColors
 import com.arijeet.cleanscan.core.designsystem.theme.withTabularNumerals
+import com.arijeet.cleanscan.core.domain.model.FileSizeFormatter
 import com.arijeet.cleanscan.core.domain.model.NormalizedPoint
 import com.arijeet.cleanscan.core.domain.model.NormalizedRect
 import com.arijeet.cleanscan.core.domain.model.OcrElement
@@ -196,6 +202,14 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class StagedOptimizeResult(
+    val tempPath: String,
+    val suggestedName: String,
+    val sizeBytes: Long,
+    val pageCount: Int,
+    val dialogTitle: String,
+)
 
 private enum class PdfToolSheet {
     NONE,
@@ -230,6 +244,8 @@ fun PdfStudioRoute(
     var pendingTextExportContent by remember { mutableStateOf<String?>(null) }
     var showTextExportDialog by rememberSaveable { mutableStateOf(false) }
     var pendingSingleImageExport by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var pendingStagedOptimize by remember { mutableStateOf<StagedOptimizeResult?>(null) }
+    var optimizeFileNameInput by rememberSaveable { mutableStateOf("") }
     var lockedPdfPasswordInput by rememberSaveable { mutableStateOf("") }
 
     val exportDir = File(context.filesDir, "documents").apply { mkdirs() }
@@ -239,6 +255,42 @@ fun PdfStudioRoute(
     // Dirty-state Back guard: never silently discard unsaved edits!
     BackHandler(enabled = !isVaultReadOnly && state.capabilities.showDirtyBackConfirm) {
         showDiscardDialog = true
+    }
+
+    val saveStagedOptimizeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { targetUri ->
+        val staged = pendingStagedOptimize
+        pendingStagedOptimize = null
+        if (staged != null) {
+            val src = File(staged.tempPath)
+            if (targetUri != null && src.exists()) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        targetUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                val copied = runCatching {
+                    context.contentResolver.openOutputStream(targetUri)?.use { out ->
+                        src.inputStream().use { input -> input.copyTo(out) }
+                        out.flush()
+                        true
+                    } ?: false
+                }.getOrDefault(false)
+                if (copied) {
+                    val savedStem = resolvePdfDisplayStem(context, targetUri) ?: optimizeFileNameInput.trim()
+                    viewModel.commitSavedPdfUriToLibrary(
+                        savedStorageUri = targetUri.toString(),
+                        title = savedStem,
+                        sizeBytes = staged.sizeBytes,
+                        pageCount = staged.pageCount,
+                    )
+                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                }
+            }
+            runCatching { src.delete() }
+        }
     }
 
     val saveCopyToDeviceLauncher = rememberLauncherForActivityResult(
@@ -416,6 +468,37 @@ fun PdfStudioRoute(
         }
     }
 
+    val showStudioTools = !isVaultReadOnly && state.activePdfPath != null && !state.isEncryptedLocked && state.loadError == null
+    val useToolRail = widthClass != CleanScanWidthClass.COMPACT
+    val dockItems = remember(state.isSignedReadOnlyLock, state.isBusy) {
+        listOf(
+            ExpressiveNavItem(
+                id = PdfToolSheet.EDIT.name,
+                label = "Edit",
+                icon = Icons.Outlined.Edit,
+                enabled = !state.isSignedReadOnlyLock && !state.isBusy,
+            ),
+            ExpressiveNavItem(
+                id = PdfToolSheet.ORGANIZE.name,
+                label = "Organize",
+                icon = Icons.Outlined.GridView,
+                enabled = !state.isBusy,
+            ),
+            ExpressiveNavItem(
+                id = PdfToolSheet.PROTECT.name,
+                label = "Protect",
+                icon = Icons.Outlined.Shield,
+                enabled = !state.isSignedReadOnlyLock && !state.isBusy,
+            ),
+            ExpressiveNavItem(
+                id = PdfToolSheet.CONVERT.name,
+                label = "Convert",
+                icon = Icons.Outlined.Tune,
+                enabled = !state.isBusy,
+            ),
+        )
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -453,7 +536,7 @@ fun PdfStudioRoute(
                 title = {
                     val displayTitle = vaultTitle ?: state.metadata?.title ?: "PDF"
                     val subtitle = state.metadata?.let { meta ->
-                        "$displayTitle · ${state.livePageCount}p · ${(meta.sizeBytes / 1024L).coerceAtLeast(1)} KB"
+                        "$displayTitle · ${FileSizeFormatter.formatBytes(meta.sizeBytes)}"
                     }
                     CleanScanPdfHeaderTitle(subtitle = subtitle)
                 },
@@ -501,35 +584,7 @@ fun PdfStudioRoute(
             )
         },
         bottomBar = {
-            if (!isVaultReadOnly && state.activePdfPath != null && !state.isEncryptedLocked && state.loadError == null) {
-                val dockItems = remember(state.isSignedReadOnlyLock, state.isBusy) {
-                    listOf(
-                        ExpressiveNavItem(
-                            id = PdfToolSheet.EDIT.name,
-                            label = "Edit",
-                            icon = Icons.Outlined.Edit,
-                            enabled = !state.isSignedReadOnlyLock && !state.isBusy,
-                        ),
-                        ExpressiveNavItem(
-                            id = PdfToolSheet.ORGANIZE.name,
-                            label = "Organize",
-                            icon = Icons.Outlined.GridView,
-                            enabled = !state.isBusy,
-                        ),
-                        ExpressiveNavItem(
-                            id = PdfToolSheet.PROTECT.name,
-                            label = "Protect",
-                            icon = Icons.Outlined.Shield,
-                            enabled = !state.isSignedReadOnlyLock && !state.isBusy,
-                        ),
-                        ExpressiveNavItem(
-                            id = PdfToolSheet.CONVERT.name,
-                            label = "Convert",
-                            icon = Icons.Outlined.Tune,
-                            enabled = !state.isBusy,
-                        ),
-                    )
-                }
+            if (showStudioTools && !useToolRail) {
                 ExpressiveFloatingToolDock(
                     items = dockItems,
                     onSelect = { item ->
@@ -634,19 +689,16 @@ fun PdfStudioRoute(
                         }
                     }
                 }
-            } else if (!isVaultReadOnly && widthClass == CleanScanWidthClass.EXPANDED && state.activePdfPath != null) {
+            } else {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    OrganizerListContent(
-                        pages = state.organizerPages,
-                        currentPageIndex = state.currentPageIndex,
-                        onSelectPage = viewModel::goToPage,
-                        onMoveUp = viewModel::movePageUp,
-                        onMoveDown = viewModel::movePageDown,
-                        onRotate = viewModel::rotatePage,
-                        onDuplicate = viewModel::duplicatePage,
-                        onRemove = viewModel::removePage,
-                        modifier = Modifier.width(240.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer),
-                    )
+                    if (showStudioTools && useToolRail) {
+                        ExpressiveFloatingToolRail(
+                            items = dockItems,
+                            onSelect = { item ->
+                                activeSheet = PdfToolSheet.valueOf(item.id)
+                            },
+                        )
+                    }
                     PdfCanvasPane(
                         state = state,
                         onPrevPage = viewModel::previousPage,
@@ -686,45 +738,6 @@ fun PdfStudioRoute(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
-            } else {
-                PdfCanvasPane(
-                    state = state,
-                    onPrevPage = viewModel::previousPage,
-                    onNextPage = viewModel::nextPage,
-                    onEditSignedCopy = { viewModel.editCopyOfSignedPdf(exportDir) },
-                    onOpenLinkUri = { uriStr -> openExternalLink(context, uriStr) },
-                    onOpenPicker = { openPdfLauncher.launch(arrayOf("application/pdf")) },
-                    onImagesToPdf = {
-                        imagesToPdfPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    onOpenOutput = { outPath -> viewModel.openPdf(outPath) },
-                    onShareOutput = { outPath -> sharePdfFile(context, outPath) },
-                    onAddRedactionBox = viewModel::addRedactionBoxToCurrentPage,
-                    onSelectRedactionBox = viewModel::selectRedactionBox,
-                    onUpdateRedactionBox = { id, bounds, rot, mode ->
-                        viewModel.updateRedactionBox(id, bounds, rot, mode, recordUndo = true)
-                    },
-                    onDeleteRedactionBox = viewModel::deleteRedactionBox,
-                    onRedactWords = viewModel::redactSelectedWords,
-                    onClearPageRedactions = viewModel::clearCurrentPageRedactions,
-                    onExitRedactMode = { viewModel.setRedactToolMode(PdfRedactToolMode.NONE) },
-                    onSelectAnnotation = viewModel::selectAnnotation,
-                    onEditTextAnnotation = { id -> editingTextAnnotationId = id },
-                    onMoveAnnotationBounds = { id, bounds ->
-                        if (state.currentPageOverlay.texts.any { it.id == id }) {
-                            viewModel.updateTextAnnotation(id = id, bounds = bounds)
-                        } else if (state.currentPageOverlay.images.any { it.id == id }) {
-                            viewModel.updateImageAnnotationBounds(id = id, bounds = bounds)
-                        } else if (state.currentPageOverlay.shapes.any { it.id == id }) {
-                            viewModel.updateShapeAnnotation(id = id, bounds = bounds)
-                        }
-                    },
-                    onDeleteAnnotation = viewModel::deleteAnnotation,
-                    onAddFreehandStroke = viewModel::addFreehandStroke,
-                    onSetFreehandStyle = viewModel::setFreehandStyle,
-                    onClearFreehandStrokes = viewModel::clearCurrentPageStrokes,
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
         }
     }
@@ -776,7 +789,7 @@ fun PdfStudioRoute(
                     onRotateCcw = viewModel::rotatePageCcw,
                     onRotateCw = viewModel::rotatePageCw,
                     onDuplicate = viewModel::duplicatePage,
-                    onRemove = viewModel::removePage,
+                    onRemoveByUid = viewModel::requestDeletePageWithAnimation,
                     onInsertBlank = viewModel::insertBlankPage,
                     onInsertFromImage = {
                         activeSheet = PdfToolSheet.NONE
@@ -845,8 +858,17 @@ fun PdfStudioRoute(
                     onUpscaleEnabledChange = viewModel::setUpscaleEnabled,
                     onUpscaleFactorChange = viewModel::setUpscaleFactor,
                     onCompress = {
-                        viewModel.compressToCopy(exportDir)
                         activeSheet = PdfToolSheet.NONE
+                        viewModel.stageOptimizeToCache(context.cacheDir) { tempPath, suggestedName, bytes, pages, dialogTitle ->
+                            optimizeFileNameInput = suggestedName
+                            pendingStagedOptimize = StagedOptimizeResult(
+                                tempPath = tempPath,
+                                suggestedName = suggestedName,
+                                sizeBytes = bytes,
+                                pageCount = pages,
+                                dialogTitle = dialogTitle,
+                            )
+                        }
                     },
                     onConvertToPdfA = {
                         viewModel.convertCurrentPdfToPdfA(exportDir)
@@ -974,11 +996,18 @@ fun PdfStudioRoute(
             onDismissRequest = { showDiscardDialog = false },
             title = { Text("Discard unsaved changes?") },
             text = { Text("You have unsaved edits on this PDF. Save a copy first or discard your changes.") },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(onClick = { showDiscardDialog = false }) { Text("Cancel") }
-            },
+            dismissButton = null,
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ExpressiveMorphingTonalButton(
+                        onClick = { showDiscardDialog = false },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text("Cancel", maxLines = 1) }
                     ExpressiveMorphingButton(
                         onClick = {
                             showDiscardDialog = false
@@ -988,7 +1017,9 @@ fun PdfStudioRoute(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
-                    ) { Text("Discard") }
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text("Discard", maxLines = 1) }
                     ExpressiveMorphingButton(
                         onClick = {
                             showDiscardDialog = false
@@ -996,7 +1027,9 @@ fun PdfStudioRoute(
                             saveFileNameInput = "${base}_Edited"
                             showSaveDialog = true
                         },
-                    ) { Text("Save") }
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text("Save", maxLines = 1) }
                 }
             },
         )
@@ -1074,6 +1107,56 @@ fun PdfStudioRoute(
         }
     }
 
+    // Save Optimized / Upscaled PDF Filename Dialog -> launches Android Scoped Storage folder picker
+    pendingStagedOptimize?.let { staged ->
+        AlertDialog(
+            onDismissRequest = {
+                runCatching { File(staged.tempPath).delete() }
+                pendingStagedOptimize = null
+            },
+            title = { Text(staged.dialogTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrivacyTrustBadge(
+                        text = "Ready · ${staged.pageCount}p · ${FileSizeFormatter.formatBytes(staged.sizeBytes)}",
+                    )
+                    Text(
+                        text = "Confirm or edit the file name, then pick a destination folder to save.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = optimizeFileNameInput,
+                        onValueChange = { optimizeFileNameInput = it },
+                        label = { Text("File name") },
+                        suffix = { Text(".pdf") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = null,
+            confirmButton = {
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = {
+                        runCatching { File(staged.tempPath).delete() }
+                        pendingStagedOptimize = null
+                    },
+                    confirmText = "Save",
+                    onConfirm = {
+                        val stem = optimizeFileNameInput
+                            .replace(Regex("""[^\w\- ]"""), "_")
+                            .trim()
+                            .ifBlank { staged.suggestedName }
+                        saveStagedOptimizeLauncher.launch("$stem.pdf")
+                    },
+                    confirmEnabled = optimizeFileNameInput.isNotBlank(),
+                )
+            },
+        )
+    }
+
     // Save PDF Filename Confirmation Dialog -> launches Android Scoped Storage folder picker
     if (showSaveDialog) {
         AlertDialog(
@@ -1096,14 +1179,13 @@ fun PdfStudioRoute(
                     )
                 }
             },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(onClick = { showSaveDialog = false }) {
-                    Text("Cancel")
-                }
-            },
+            dismissButton = null,
             confirmButton = {
-                ExpressiveMorphingButton(
-                    onClick = {
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = { showSaveDialog = false },
+                    confirmText = "Save",
+                    onConfirm = {
                         val stem = saveFileNameInput
                             .replace(Regex("""[^\w\- ]"""), "_")
                             .trim()
@@ -1111,10 +1193,8 @@ fun PdfStudioRoute(
                         showSaveDialog = false
                         saveDocumentLauncher.launch("$stem.pdf")
                     },
-                    enabled = saveFileNameInput.isNotBlank(),
-                ) {
-                    Text("Save")
-                }
+                    confirmEnabled = saveFileNameInput.isNotBlank(),
+                )
             },
         )
     }
@@ -2606,13 +2686,18 @@ private fun OrganizePagesSheetContent(
 
         OrganizerListContent(
             pages = state.organizerPages,
+            deletingPageUids = state.deletingPageUids,
+            collapsingPageUids = state.collapsingPageUids,
             currentPageIndex = state.currentPageIndex,
             onSelectPage = onGoToPage,
             onMoveUp = onMoveUp,
             onMoveDown = onMoveDown,
             onRotate = onRotate,
             onDuplicate = onDuplicate,
-            onRemove = onRemove,
+            onRemoveByUid = { uid ->
+                val idx = state.organizerPages.indexOfFirst { it.uid == uid }
+                if (idx >= 0) onRemove(idx)
+            },
             modifier = Modifier.fillMaxWidth().height(260.dp),
         )
 
@@ -2659,61 +2744,101 @@ private fun OrganizePagesSheetContent(
 @Composable
 private fun OrganizerListContent(
     pages: List<OrganizerPageItem>,
+    deletingPageUids: Set<String> = emptySet(),
+    collapsingPageUids: Set<String> = emptySet(),
     currentPageIndex: Int,
     onSelectPage: (Int) -> Unit,
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
     onRotate: (Int) -> Unit,
     onDuplicate: (Int) -> Unit,
-    onRemove: (Int) -> Unit,
+    onRemoveByUid: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val activeNonDeletingCount = pages.count { it.uid !in deletingPageUids && it.uid !in collapsingPageUids }
     LazyColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(pages, key = { _, item -> item.uid }) { idx, item ->
+            val isDeleting = item.uid in deletingPageUids
+            val isCollapsing = item.uid in collapsingPageUids
             val label = if (item.sourcePageIndex < 0) {
                 "Blank Page"
             } else {
                 "Page ${item.sourcePageIndex + 1}" + if (item.rotationDegrees != 0) " · ${item.rotationDegrees}°" else ""
             }
-            Card(
-                onClick = { if (item.sourcePageIndex >= 0) onSelectPage(item.sourcePageIndex) },
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(
-                    containerColor = if (item.sourcePageIndex == currentPageIndex) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                ),
+            AnimatedVisibility(
+                visible = !isCollapsing,
+                exit = shrinkVertically(
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(animationSpec = tween(240)),
+                modifier = Modifier.animateItem(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Card(
+                    onClick = { if (!isDeleting && item.sourcePageIndex >= 0) onSelectPage(item.sourcePageIndex) },
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = when {
+                            isDeleting -> MaterialTheme.colorScheme.error
+                            item.sourcePageIndex == currentPageIndex ->
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                    ),
                 ) {
-                    Text(
-                        text = "${idx + 1}. $label",
-                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row {
-                        IconButton(onClick = { onMoveUp(idx) }, enabled = idx > 0, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(18.dp))
+                    if (isDeleting) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onError,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Deleted",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onError,
+                            )
                         }
-                        IconButton(onClick = { onMoveDown(idx) }, enabled = idx < pages.lastIndex, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { onRotate(idx) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = "Rotate 90°", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { onDuplicate(idx) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", modifier = Modifier.size(18.dp))
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "${idx + 1}. $label",
+                                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row {
+                                IconButton(onClick = { onMoveUp(idx) }, enabled = idx > 0, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onMoveDown(idx) }, enabled = idx < pages.lastIndex, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onRotate(idx) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = "Rotate 90°", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onDuplicate(idx) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { onRemoveByUid(item.uid) },
+                                    enabled = activeNonDeletingCount > 1,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -2752,12 +2877,12 @@ private fun CompressSheetContent(
             ) {
                 Column {
                     Text("Current Size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("$currentKb KB", style = MaterialTheme.typography.titleLarge.withTabularNumerals())
+                    Text(FileSizeFormatter.formatBytes(state.metadata?.sizeBytes ?: 0L), style = MaterialTheme.typography.titleLarge.withTabularNumerals())
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Target Limit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        "<= ${state.targetCompressKb} KB",
+                        "<= ${FileSizeFormatter.formatKb(state.targetCompressKb)}",
                         style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -3556,7 +3681,7 @@ fun KycPdfRedactorRoute(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(doc.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                                         Text(
-                                            text = "${doc.pageCount}p · ${(doc.sizeBytes / 1024L).coerceAtLeast(1)} KB",
+                                            text = "${doc.pageCount} page${if (doc.pageCount == 1) "" else "s"} · ${FileSizeFormatter.formatBytes(doc.sizeBytes)}",
                                             style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -3630,19 +3755,16 @@ fun KycPdfRedactorRoute(
                     )
                 }
             },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(
-                    onClick = {
+            dismissButton = null,
+            confirmButton = {
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = {
                         showSaveDialog = false
                         pendingSaveToVault = false
                     },
-                ) {
-                    Text("Cancel")
-                }
-            },
-            confirmButton = {
-                ExpressiveMorphingButton(
-                    onClick = {
+                    confirmText = if (pendingSaveToVault) "Save & Vault" else "Save",
+                    onConfirm = {
                         val stem = saveFileNameInput
                             .replace(Regex("""[^\w\- ]"""), "_")
                             .trim()
@@ -3650,10 +3772,8 @@ fun KycPdfRedactorRoute(
                         showSaveDialog = false
                         saveDocumentLauncher.launch("$stem.pdf")
                     },
-                    enabled = saveFileNameInput.isNotBlank(),
-                ) {
-                    Text(if (pendingSaveToVault) "Save & Vault" else "Save")
-                }
+                    confirmEnabled = saveFileNameInput.isNotBlank(),
+                )
             },
         )
     }

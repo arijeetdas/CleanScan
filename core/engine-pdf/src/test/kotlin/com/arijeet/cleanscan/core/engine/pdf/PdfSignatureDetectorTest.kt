@@ -43,4 +43,19 @@ class PdfSignatureDetectorTest {
 
         assertTrue(PdfSignatureDetector.estimateEmbeddedTextCharCount(textPdf) > 10)
     }
+
+    @Test
+    fun detectsMaxEmbeddedImageDimensionsFromRasterPdf() {
+        val rasterPdf = """
+            %PDF-1.7
+            4 0 obj <</Type /XObject /Subtype /Image /Width 1146 /Height 1684 /Filter /FlateDecode>> endobj
+            8 0 obj <</Type /XObject /DecodeParms <</Predictor 15>> /Subtype /Image
+            /Width 1190
+            /Height 1684
+            /Filter /FlateDecode>> endobj
+            %%EOF
+        """.trimIndent().toByteArray(Charsets.ISO_8859_1)
+
+        assertEquals(Pair(1190, 1684), PdfSignatureDetector.detectMaxEmbeddedImageDimensions(rasterPdf))
+    }
 }

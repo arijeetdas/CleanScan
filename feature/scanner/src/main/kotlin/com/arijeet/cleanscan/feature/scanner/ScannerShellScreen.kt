@@ -184,6 +184,7 @@ import com.arijeet.cleanscan.core.designsystem.components.CleanScanAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanHeaderTitle
 import com.arijeet.cleanscan.core.designsystem.components.CleanScanPdfAppIcon
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveConnectedButtonGroup
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveDialogActionRow
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingNavBar
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveFloatingNavRail
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingButton
@@ -202,6 +203,7 @@ import com.arijeet.cleanscan.core.designsystem.theme.withTabularNumerals
 import com.arijeet.cleanscan.core.domain.model.AppAccentColor
 import com.arijeet.cleanscan.core.domain.model.AppPreferences
 import com.arijeet.cleanscan.core.domain.model.Document
+import com.arijeet.cleanscan.core.domain.model.FileSizeFormatter
 import com.arijeet.cleanscan.core.domain.model.NormalizedRect
 import com.arijeet.cleanscan.core.domain.model.RedactionMode
 import com.arijeet.cleanscan.core.domain.model.RedactionReport
@@ -493,6 +495,19 @@ fun ScannerShellRoute(
         return
     }
 
+    var isLibrarySelectionMode by rememberSaveable { mutableStateOf(false) }
+    var isFabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(activeTab) {
+        if (activeTab != ScannerTab.LIBRARY) {
+            isFabMenuExpanded = false
+            isLibrarySelectionMode = false
+        }
+    }
+    BackHandler(enabled = isFabMenuExpanded) {
+        isFabMenuExpanded = false
+    }
+
     val contentBody: @Composable (ScannerTab, Modifier) -> Unit = { tab, modifier ->
         Box(modifier = modifier) {
             when (tab) {
@@ -501,6 +516,8 @@ fun ScannerShellRoute(
                     searchQuery = searchQuery,
                     widthClass = widthClass,
                     vaultEnabled = prefs.biometricVaultEnabled,
+                    isSelectionMode = isLibrarySelectionMode,
+                    onSelectionModeChange = { isLibrarySelectionMode = it },
                     onSearchChange = viewModel::updateSearchQuery,
                     onDocumentClick = { doc ->
                         if (verifyOrVanish(doc)) {
@@ -520,13 +537,6 @@ fun ScannerShellRoute(
                         }
                     },
                     onRequestDeleteDocuments = { docs -> pendingDeleteDocs = docs },
-                    onScanClick = onRequestDocumentScan,
-                    onImportPhotos = {
-                        photoPickerLauncher.launch(arrayOf("image/*"))
-                    },
-                    onImportPdf = {
-                        pdfImportLauncher.launch(arrayOf("application/pdf"))
-                    },
                 )
                 ScannerTab.REDACTOR -> if (kycRedactContent != null) {
                     kycRedactContent()
@@ -606,89 +616,219 @@ fun ScannerShellRoute(
         }
     }
 
-    if (widthClass == CleanScanWidthClass.COMPACT) {
-        val navItems = remember {
-            ScannerTab.entries.map { tab ->
-                ExpressiveNavItem(
-                    id = tab.name,
-                    label = tab.label,
-                    icon = tab.icon,
-                    selectedIcon = tab.selectedIcon,
-                )
-            }
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
-                topBar = {
-                    TopAppBar(
-                        title = { CleanScanHeaderTitle() },
-                        actions = {
-                            PrivacyTrustBadge(
-                                text = "Offline",
-                                modifier = Modifier.padding(end = 12.dp),
-                            )
-                        },
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (widthClass == CleanScanWidthClass.COMPACT) {
+            val navItems = remember {
+                ScannerTab.entries.map { tab ->
+                    ExpressiveNavItem(
+                        id = tab.name,
+                        label = tab.label,
+                        icon = tab.icon,
+                        selectedIcon = tab.selectedIcon,
                     )
-                },
-            ) { innerPadding ->
-                AnimatedContent(
-                    targetState = activeTab,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
-                            fadeOut(tween(150))
-                    },
-                    label = "scanner_tab_transition",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding()),
-                ) { targetTab ->
-                    contentBody(targetTab, Modifier.fillMaxSize())
                 }
             }
-
-            // True floating overlay navbar — scrollable content passes smoothly behind it!
-            ExpressiveFloatingNavBar(
-                items = navItems,
-                selectedId = activeTab.name,
-                onSelect = { item -> activeTab = ScannerTab.valueOf(item.id) },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-    } else {
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                val navItems = remember {
-                    ScannerTab.entries.map { tab ->
-                        ExpressiveNavItem(
-                            id = tab.name,
-                            label = tab.label,
-                            icon = tab.icon,
-                            selectedIcon = tab.selectedIcon,
+            Box(modifier = Modifier.fillMaxSize()) {
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = { CleanScanHeaderTitle() },
+                            actions = {
+                                PrivacyTrustBadge(
+                                    text = "Offline",
+                                    modifier = Modifier.padding(end = 12.dp),
+                                )
+                            },
                         )
+                    },
+                ) { innerPadding ->
+                    AnimatedContent(
+                        targetState = activeTab,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
+                                fadeOut(tween(150))
+                        },
+                        label = "scanner_tab_transition",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding()),
+                    ) { targetTab ->
+                        contentBody(targetTab, Modifier.fillMaxSize())
                     }
                 }
-                ExpressiveFloatingNavRail(
+
+                // True floating overlay navbar — scrollable content passes smoothly behind it!
+                ExpressiveFloatingNavBar(
                     items = navItems,
                     selectedId = activeTab.name,
                     onSelect = { item -> activeTab = ScannerTab.valueOf(item.id) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
-                AnimatedContent(
-                    targetState = activeTab,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
-                            fadeOut(tween(150))
-                    },
-                    label = "scanner_rail_tab_transition",
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    val navItems = remember {
+                        ScannerTab.entries.map { tab ->
+                            ExpressiveNavItem(
+                                id = tab.name,
+                                label = tab.label,
+                                icon = tab.icon,
+                                selectedIcon = tab.selectedIcon,
+                            )
+                        }
+                    }
+                    ExpressiveFloatingNavRail(
+                        items = navItems,
+                        selectedId = activeTab.name,
+                        onSelect = { item -> activeTab = ScannerTab.valueOf(item.id) },
+                        header = { CleanScanAppIcon(size = 50.dp) },
+                    )
+                    AnimatedContent(
+                        targetState = activeTab,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
+                                fadeOut(tween(150))
+                        },
+                        label = "scanner_rail_tab_transition",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .statusBarsPadding(),
+                    ) { targetTab ->
+                        contentBody(targetTab, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+
+        // Full-screen Library FAB scrim & floating menu overlay — covers TopAppBar, NavBar & NavRail
+        // so tapping anywhere outside (including header or nav items) closes the menu first!
+        if (activeTab == ScannerTab.LIBRARY) {
+            val fabInteractionSource = remember { MutableInteractionSource() }
+            val isFabPressed by fabInteractionSource.collectIsPressedAsState()
+            val fabCornerRadius by animateDpAsState(
+                targetValue = if (isFabPressed || isFabMenuExpanded) 14.dp else 28.dp,
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 420f,
+                ),
+                label = "m3e_fab_corner_morph",
+            )
+            val fabScale by animateFloatAsState(
+                targetValue = if (isFabPressed) 0.92f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.55f,
+                    stiffness = 520f,
+                ),
+                label = "m3e_fab_press_scale",
+            )
+            val fabRotation by animateFloatAsState(
+                targetValue = if (isFabMenuExpanded) 45f else 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 380f,
+                ),
+                label = "fab_plus_cross_rotation",
+            )
+
+            AnimatedVisibility(
+                visible = isFabMenuExpanded,
+                enter = fadeIn(animationSpec = tween(200)),
+                exit = fadeOut(animationSpec = tween(160)),
+            ) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .statusBarsPadding(),
-                ) { targetTab ->
-                    contentBody(targetTab, Modifier.fillMaxSize())
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { isFabMenuExpanded = false },
+                )
+            }
+
+            val menuItems = remember {
+                listOf(
+                    Triple(Icons.Outlined.DocumentScanner, "Scan", 0),
+                    Triple(Icons.Outlined.PictureAsPdf, "Import PDF", 1),
+                    Triple(Icons.Outlined.PhotoLibrary, "Import Image", 2),
+                    Triple(Icons.Outlined.SelectAll, "Select", 3),
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = if (widthClass == CleanScanWidthClass.COMPACT) 88.dp else 16.dp),
+            ) {
+                menuItems.forEachIndexed { idx, (icon, label, actionId) ->
+                    val reverseIdx = (menuItems.lastIndex - idx).coerceAtLeast(0)
+                    val enterDelay = reverseIdx * 38
+                    val exitDelay = idx * 24
+                    AnimatedVisibility(
+                        visible = isFabMenuExpanded,
+                        enter = fadeIn(tween(180, delayMillis = enterDelay)) +
+                            scaleIn(
+                                initialScale = 0.78f,
+                                transformOrigin = TransformOrigin(1f, 0.85f),
+                                animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
+                            ) +
+                            slideInVertically(
+                                initialOffsetY = { it / 2 },
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                            ),
+                        exit = fadeOut(tween(130, delayMillis = exitDelay)) +
+                            scaleOut(
+                                targetScale = 0.82f,
+                                transformOrigin = TransformOrigin(1f, 0.85f),
+                                animationSpec = tween(140, delayMillis = exitDelay),
+                            ) +
+                            slideOutVertically(
+                                targetOffsetY = { it / 3 },
+                                animationSpec = tween(140, delayMillis = exitDelay),
+                            ),
+                    ) {
+                        FabMenuPillItem(
+                            icon = icon,
+                            label = label,
+                            onClick = {
+                                isFabMenuExpanded = false
+                                when (actionId) {
+                                    0 -> onRequestDocumentScan()
+                                    1 -> pdfImportLauncher.launch(arrayOf("application/pdf"))
+                                    2 -> photoPickerLauncher.launch(arrayOf("image/*"))
+                                    3 -> isLibrarySelectionMode = true
+                                }
+                            },
+                        )
+                    }
+                }
+
+                FloatingActionButton(
+                    onClick = { isFabMenuExpanded = !isFabMenuExpanded },
+                    interactionSource = fabInteractionSource,
+                    shape = RoundedCornerShape(fabCornerRadius),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = fabScale
+                        scaleY = fabScale
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = if (isFabMenuExpanded) "Close menu" else "Add document",
+                        modifier = Modifier
+                            .size(28.dp)
+                            .graphicsLayer { rotationZ = fabRotation },
+                    )
                 }
             }
         }
@@ -763,22 +903,17 @@ fun ScannerShellRoute(
                     }
                 }
             },
-            dismissButton = {
+            dismissButton = null,
+            confirmButton = {
                 if (staged != null) {
-                    ExpressiveMorphingTonalButton(
-                        onClick = {
+                    ExpressiveDialogActionRow(
+                        dismissText = "Cancel",
+                        onDismiss = {
                             runCatching { File(staged.tempPdfPath).delete() }
                             pendingStagedPdf = null
                         },
-                    ) {
-                        Text("Cancel")
-                    }
-                }
-            },
-            confirmButton = {
-                if (staged != null) {
-                    ExpressiveMorphingButton(
-                        onClick = {
+                        confirmText = "Save",
+                        onConfirm = {
                             val stem = stagedFileNameInput
                                 .replace(Regex("""[^\w\- ]"""), "_")
                                 .trim()
@@ -786,10 +921,8 @@ fun ScannerShellRoute(
                             pendingStagedPdf = staged.copy(suggestedName = stem)
                             saveStagedPdfLauncher.launch("$stem.pdf")
                         },
-                        enabled = stagedFileNameInput.isNotBlank(),
-                    ) {
-                        Text("Save")
-                    }
+                        confirmEnabled = stagedFileNameInput.isNotBlank(),
+                    )
                 }
             },
         )
@@ -846,7 +979,7 @@ fun ScannerShellRoute(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "${doc.pageCount} page${if (doc.pageCount == 1) "" else "s"} · ${(doc.sizeBytes / 1024L).coerceAtLeast(1)} KB",
+                            text = "${doc.pageCount} page${if (doc.pageCount == 1) "" else "s"} · ${FileSizeFormatter.formatBytes(doc.sizeBytes)}",
                             style = CleanScanMonoMetricStyle,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -973,12 +1106,13 @@ fun ScannerShellRoute(
                     )
                 }
             },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(onClick = { savingLibraryDoc = null }) { Text("Cancel") }
-            },
+            dismissButton = null,
             confirmButton = {
-                ExpressiveMorphingButton(
-                    onClick = {
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = { savingLibraryDoc = null },
+                    confirmText = "Save",
+                    onConfirm = {
                         val cleanStem = saveLibraryFileName
                             .replace(Regex("""[^\w\- ]"""), "_")
                             .trim()
@@ -987,10 +1121,8 @@ fun ScannerShellRoute(
                         savingLibraryDoc = null
                         saveLibraryCopyLauncher.launch("$cleanStem.pdf")
                     },
-                    enabled = saveLibraryFileName.isNotBlank(),
-                ) {
-                    Text("Save")
-                }
+                    confirmEnabled = saveLibraryFileName.isNotBlank(),
+                )
             },
         )
     }
@@ -1010,12 +1142,13 @@ fun ScannerShellRoute(
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(onClick = { renamingDoc = null }) { Text("Cancel") }
-            },
+            dismissButton = null,
             confirmButton = {
-                ExpressiveMorphingButton(
-                    onClick = {
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = { renamingDoc = null },
+                    confirmText = "Rename",
+                    onConfirm = {
                         val newStem = renameInput.replace(Regex("""[^\w\- ]"""), "_").trim()
                         if (newStem.isNotBlank()) {
                             val updatedPath = renameStorageDocument(context, doc.filePath, newStem)
@@ -1025,10 +1158,8 @@ fun ScannerShellRoute(
                         }
                         renamingDoc = null
                     },
-                    enabled = renameInput.isNotBlank(),
-                ) {
-                    Text("Rename")
-                }
+                    confirmEnabled = renameInput.isNotBlank(),
+                )
             },
         )
     }
@@ -1048,27 +1179,21 @@ fun ScannerShellRoute(
                     },
                 )
             },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(onClick = { pendingDeleteDocs = emptyList() }) {
-                    Text("Cancel")
-                }
-            },
+            dismissButton = null,
             confirmButton = {
-                ExpressiveMorphingButton(
-                    onClick = {
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = { pendingDeleteDocs = emptyList() },
+                    confirmText = "Delete",
+                    onConfirm = {
                         val toDelete = pendingDeleteDocs
                         pendingDeleteDocs = emptyList()
                         viewModel.deleteDocuments(toDelete) {
                             Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text("Delete")
-                }
+                    isDestructive = true,
+                )
             },
         )
     }
@@ -1310,20 +1435,17 @@ private fun LibraryScreen(
     searchQuery: String,
     widthClass: CleanScanWidthClass,
     vaultEnabled: Boolean,
+    isSelectionMode: Boolean,
+    onSelectionModeChange: (Boolean) -> Unit,
     onSearchChange: (String) -> Unit,
     onDocumentClick: (Document) -> Unit,
     onDocumentLongPress: (Document) -> Unit,
     onAddToVault: (Document) -> Unit,
     onShareDocuments: (List<Document>) -> Unit,
     onRequestDeleteDocuments: (List<Document>) -> Unit,
-    onScanClick: () -> Unit,
-    onImportPhotos: () -> Unit,
-    onImportPdf: () -> Unit,
 ) {
     var selectedFolder by rememberSaveable { mutableStateOf("All") }
-    var isSelectionMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var isFabMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
     val folders = listOf("All", "Scans", "PDFs", "KYC IDs", "Redacted")
     val filteredDocs = remember(documents, selectedFolder) {
@@ -1340,33 +1462,6 @@ private fun LibraryScreen(
     val selectedDocs = remember(filteredDocs, selectedIds) {
         filteredDocs.filter { it.id in selectedIds }
     }
-
-    val fabInteractionSource = remember { MutableInteractionSource() }
-    val isFabPressed by fabInteractionSource.collectIsPressedAsState()
-    val fabCornerRadius by animateDpAsState(
-        targetValue = if (isFabPressed || isFabMenuExpanded) 14.dp else 28.dp,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 420f,
-        ),
-        label = "m3e_fab_corner_morph",
-    )
-    val fabScale by animateFloatAsState(
-        targetValue = if (isFabPressed) 0.92f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.55f,
-            stiffness = 520f,
-        ),
-        label = "m3e_fab_press_scale",
-    )
-    val fabRotation by animateFloatAsState(
-        targetValue = if (isFabMenuExpanded) 45f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 380f,
-        ),
-        label = "fab_plus_cross_rotation",
-    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -1419,7 +1514,7 @@ private fun LibraryScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = {
-                                        isSelectionMode = false
+                                        onSelectionModeChange(false)
                                         selectedIds = emptySet()
                                     },
                                 ) {
@@ -1445,7 +1540,7 @@ private fun LibraryScreen(
                                 IconButton(
                                     onClick = {
                                         onShareDocuments(selectedDocs)
-                                        isSelectionMode = false
+                                        onSelectionModeChange(false)
                                         selectedIds = emptySet()
                                     },
                                     enabled = selectedDocs.isNotEmpty(),
@@ -1455,7 +1550,7 @@ private fun LibraryScreen(
                                 IconButton(
                                     onClick = {
                                         onRequestDeleteDocuments(selectedDocs)
-                                        isSelectionMode = false
+                                        onSelectionModeChange(false)
                                         selectedIds = emptySet()
                                     },
                                     enabled = selectedDocs.isNotEmpty(),
@@ -1577,104 +1672,6 @@ private fun LibraryScreen(
                 }
             }
         }
-
-        // Scrim when FAB menu is expanded
-        AnimatedVisibility(
-            visible = isFabMenuExpanded,
-            enter = fadeIn(animationSpec = tween(200)),
-            exit = fadeOut(animationSpec = tween(160)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { isFabMenuExpanded = false },
-            )
-        }
-
-        // Material 3 Expressive Animated + / x Floating Menu with Staggered Spring Cascade
-        val menuItems = remember {
-            listOf(
-                Triple(Icons.Outlined.DocumentScanner, "Scan", 0),
-                Triple(Icons.Outlined.PictureAsPdf, "Import PDF", 1),
-                Triple(Icons.Outlined.PhotoLibrary, "Import Image", 2),
-                Triple(Icons.Outlined.SelectAll, "Select", 3),
-            )
-        }
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = if (widthClass == CleanScanWidthClass.COMPACT) 88.dp else 16.dp),
-        ) {
-            menuItems.forEachIndexed { idx, (icon, label, actionId) ->
-                val reverseIdx = (menuItems.lastIndex - idx).coerceAtLeast(0)
-                val enterDelay = reverseIdx * 38
-                val exitDelay = idx * 24
-                AnimatedVisibility(
-                    visible = isFabMenuExpanded,
-                    enter = fadeIn(tween(180, delayMillis = enterDelay)) +
-                        scaleIn(
-                            initialScale = 0.78f,
-                            transformOrigin = TransformOrigin(1f, 0.85f),
-                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
-                        ) +
-                        slideInVertically(
-                            initialOffsetY = { it / 2 },
-                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-                        ),
-                    exit = fadeOut(tween(130, delayMillis = exitDelay)) +
-                        scaleOut(
-                            targetScale = 0.82f,
-                            transformOrigin = TransformOrigin(1f, 0.85f),
-                            animationSpec = tween(140, delayMillis = exitDelay),
-                        ) +
-                        slideOutVertically(
-                            targetOffsetY = { it / 3 },
-                            animationSpec = tween(140, delayMillis = exitDelay),
-                        ),
-                ) {
-                    FabMenuPillItem(
-                        icon = icon,
-                        label = label,
-                        onClick = {
-                            isFabMenuExpanded = false
-                            when (actionId) {
-                                0 -> onScanClick()
-                                1 -> onImportPdf()
-                                2 -> onImportPhotos()
-                                3 -> isSelectionMode = true
-                            }
-                        },
-                    )
-                }
-            }
-
-            FloatingActionButton(
-                onClick = { isFabMenuExpanded = !isFabMenuExpanded },
-                interactionSource = fabInteractionSource,
-                shape = RoundedCornerShape(fabCornerRadius),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = fabScale
-                    scaleY = fabScale
-                },
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = if (isFabMenuExpanded) "Close menu" else "Add document",
-                    modifier = Modifier
-                        .size(28.dp)
-                        .graphicsLayer { rotationZ = fabRotation },
-                )
-            }
-        }
     }
 }
 
@@ -1792,8 +1789,10 @@ private fun DocumentCard(
                         .padding(6.dp),
                 ) {
                     Text(
-                        text = "${document.pageCount}p · ${(document.sizeBytes / 1024).coerceAtLeast(1)} KB",
+                        text = "${document.pageCount} page${if (document.pageCount == 1) "" else "s"} · ${FileSizeFormatter.formatBytes(document.sizeBytes)}",
                         style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -2215,7 +2214,7 @@ private fun AntiLeakVerifierSheet(
                         style = CleanScanMonoMetricStyle,
                     )
                     Text(
-                        text = "Output size: ${(report.outputSizeBytes / 1024).coerceAtLeast(1)} KB",
+                        text = "Output size: ${FileSizeFormatter.formatBytes(report.outputSizeBytes)}",
                         style = CleanScanMonoMetricStyle,
                     )
                     Text(
@@ -2526,8 +2525,10 @@ private fun VaultDocumentCard(
                         .padding(6.dp),
                 ) {
                     Text(
-                        text = "${document.pageCount}p · ${(document.sizeBytes / 1024L).coerceAtLeast(1)} KB",
+                        text = "${document.pageCount} page${if (document.pageCount == 1) "" else "s"} · ${FileSizeFormatter.formatBytes(document.sizeBytes)}",
                         style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -2611,12 +2612,12 @@ private fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // Expressive Header
         Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(

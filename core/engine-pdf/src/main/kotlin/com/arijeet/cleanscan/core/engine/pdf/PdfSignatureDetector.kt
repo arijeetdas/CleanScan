@@ -15,6 +15,9 @@ object PdfSignatureDetector {
     private val textOperatorRegex = Regex("""\(([^()]{1,200})\)\s*Tj""")
     private val encryptRegex = Regex("""/Encrypt\s+\d+\s+\d+\s+R""")
     private val annotOrFormRegex = Regex("""/(?:Annots|AcroForm)\b""")
+    private val imageSubtypeRegex = Regex("""/Subtype\s*/Image\b""")
+    private val widthRegex = Regex("""/Width\s+(\d{2,5})\b""")
+    private val heightRegex = Regex("""/Height\s+(\d{2,5})\b""")
     private val metadataTagKeys = listOf("Author", "Creator", "Producer", "Title", "Subject", "Keywords")
 
     fun hasValidPdfHeader(bytes: ByteArray): Boolean {
@@ -90,5 +93,41 @@ object PdfSignatureDetector {
     fun estimateEmbeddedTextCharCount(bytes: ByteArray): Int {
         val ascii = bytes.toString(Charsets.ISO_8859_1)
         return textOperatorRegex.findAll(ascii).sumOf { it.groupValues[1].length }
+    }
+
+    /**
+     * Inspects embedded `/Subtype /Image` XObject dictionaries and returns the largest
+     * `(width, height)` pixel dimensions found (used to render raster/screenshot PDFs at
+     * exact 1:1 native pixel resolution before applying super-resolution).
+     */
+    fun detectMaxEmbeddedImageDimensions(bytes: ByteArray): Pair<Int, Int>? {
+        val ascii = bytes.toString(Charsets.ISO_8859_1)
+        var bestArea = 0L
+        var best: Pair<Int, Int>? = null
+        imageSubtypeRegex.findAll(ascii).forEach { match ->
+            val objMarker = ascii.lastIndexOf("obj", match.range.first)
+            val start = if (objMarker >= 0 && match.range.first - objMarker <= 450) {
+                objMarker
+            } else {
+                (match.range.first - 200).coerceAtLeast(0)
+            }
+            val streamMarker = ascii.indexOf("stream", match.range.last)
+            val endObjMarker = ascii.indexOf("endobj", match.range.last)
+            val end = listOf(streamMarker, endObjMarker)
+                .filter { it >= 0 && it - match.range.last <= 450 }
+                .minOrNull()
+                ?: (match.range.last + 240).coerceAtMost(ascii.length)
+            val window = ascii.substring(start, end)
+            val w = widthRegex.find(window)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEach
+            val h = heightRegex.find(window)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEach
+            if (w >= 64 && h >= 64) {
+                val area = w.toLong() * h.toLong()
+                if (area > bestArea) {
+                    bestArea = area
+                    best = Pair(w, h)
+                }
+            }
+        }
+        return best
     }
 }

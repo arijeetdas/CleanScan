@@ -20,6 +20,7 @@ android {
 
 dependencies {
     implementation(project(":core:domain"))
+    implementation(project(":core:engine-native"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.hilt.android)

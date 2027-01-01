@@ -13,7 +13,17 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -93,6 +103,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -125,6 +136,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveConnectedButtonGroup
+import com.arijeet.cleanscan.core.designsystem.components.ExpressiveDialogActionRow
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingButton
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingFilterChip
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveMorphingTonalButton
@@ -133,6 +145,7 @@ import com.arijeet.cleanscan.core.designsystem.components.ExpressivePrimaryButto
 import com.arijeet.cleanscan.core.designsystem.components.ExpressiveSwitch
 import com.arijeet.cleanscan.core.designsystem.components.PrivacyTrustBadge
 import com.arijeet.cleanscan.core.designsystem.theme.CleanScanMonoMetricStyle
+import com.arijeet.cleanscan.core.domain.model.FileSizeFormatter
 import com.arijeet.cleanscan.core.domain.model.PdfCropRect
 import com.arijeet.cleanscan.core.domain.model.PdfFontFamily
 import com.arijeet.cleanscan.core.domain.model.PdfShapeKind
@@ -516,7 +529,7 @@ internal fun OrganizeGroupedSheetContent(
     onRotateCcw: (Int) -> Unit,
     onRotateCw: (Int) -> Unit,
     onDuplicate: (Int) -> Unit,
-    onRemove: (Int) -> Unit,
+    onRemoveByUid: (String) -> Unit,
     onInsertBlank: () -> Unit,
     onInsertFromImage: () -> Unit,
     onResetPages: () -> Unit,
@@ -604,198 +617,280 @@ internal fun OrganizeGroupedSheetContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                state.organizerPages.forEachIndexed { idx, item ->
-                    val isSelected = idx == state.currentPageIndex
-                    Card(
-                        onClick = { onGoToPage(idx) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            },
-                        ),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                val activeNonDeletingCount = state.organizerPages.count {
+                    it.uid !in state.deletingPageUids && it.uid !in state.collapsingPageUids
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    state.organizerPages.forEachIndexed { idx, item ->
+                        key(item.uid) {
+                            val isDeleting = item.uid in state.deletingPageUids
+                            val isCollapsing = item.uid in state.collapsingPageUids
+                            val isSelected = idx == state.currentPageIndex
+                            val containerColor by animateColorAsState(
+                                targetValue = when {
+                                    isDeleting -> MaterialTheme.colorScheme.error
+                                    isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                animationSpec = tween(durationMillis = 220),
+                                label = "org_card_bg_${item.uid}",
+                            )
+                            val borderColor by animateColorAsState(
+                                targetValue = when {
+                                    isDeleting -> MaterialTheme.colorScheme.error
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                },
+                                animationSpec = tween(durationMillis = 220),
+                                label = "org_card_border_${item.uid}",
+                            )
+
+                            AnimatedVisibility(
+                                visible = !isCollapsing,
+                                exit = shrinkVertically(
+                                    animationSpec = spring(
+                                        dampingRatio = 0.86f,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                    shrinkTowards = Alignment.Top,
+                                ) + fadeOut(animationSpec = tween(durationMillis = 240)),
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    },
-                                    modifier = Modifier.size(30.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "${idx + 1}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Card(
+                                        onClick = { if (!isDeleting) onGoToPage(idx) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(20.dp),
+                                        border = BorderStroke(
+                                            width = if (isSelected || isDeleting) 1.5.dp else 1.dp,
+                                            color = borderColor,
+                                        ),
+                                        colors = CardDefaults.cardColors(containerColor = containerColor),
+                                    ) {
+                                        AnimatedContent(
+                                            targetState = isDeleting,
+                                            transitionSpec = {
+                                                (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                                                    fadeOut(tween(140))
                                             },
-                                        )
+                                            label = "org_card_deleted_content_${item.uid}",
+                                        ) { deleting ->
+                                            if (deleting) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(minHeight = 104.dp)
+                                                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center,
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.onError.copy(alpha = 0.18f),
+                                                        modifier = Modifier.size(38.dp),
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onError,
+                                                                modifier = Modifier.size(20.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column {
+                                                        Text(
+                                                            text = "Deleted",
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onError,
+                                                        )
+                                                        Text(
+                                                            text = "Page ${idx + 1} removed",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onError.copy(alpha = 0.88f),
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    ) {
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = if (isSelected) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.secondaryContainer
+                                                            },
+                                                            modifier = Modifier.size(30.dp),
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Text(
+                                                                    text = "${idx + 1}",
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = if (isSelected) {
+                                                                        MaterialTheme.colorScheme.onPrimary
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = "Page ${idx + 1}",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                            )
+                                                            Text(
+                                                                text = when {
+                                                                    !item.imagePath.isNullOrBlank() -> "Inserted image page"
+                                                                    item.sourcePageIndex == -1 -> "Blank page"
+                                                                    else -> "Original page #${item.sourcePageIndex + 1}"
+                                                                },
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                        if (item.rotationDegrees != 0) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                            ) {
+                                                                Text(
+                                                                    text = "${item.rotationDegrees}°",
+                                                                    style = CleanScanMonoMetricStyle,
+                                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        if (caps.canReorderPages) {
+                                                            ExpressiveMorphingTonalIconButton(
+                                                                onClick = { onMoveUp(idx) },
+                                                                enabled = idx > 0,
+                                                                modifier = Modifier.size(38.dp),
+                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+                                                                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
+                                                                ),
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Outlined.ArrowUpward,
+                                                                    contentDescription = "Move page up",
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                            ExpressiveMorphingTonalIconButton(
+                                                                onClick = { onMoveDown(idx) },
+                                                                enabled = idx < state.organizerPages.lastIndex,
+                                                                modifier = Modifier.size(38.dp),
+                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+                                                                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
+                                                                ),
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Outlined.ArrowDownward,
+                                                                    contentDescription = "Move page down",
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        ExpressiveMorphingTonalButton(
+                                                            onClick = { onRotateCcw(idx) },
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(38.dp),
+                                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            ),
+                                                        ) {
+                                                            Icon(
+                                                                Icons.AutoMirrored.Outlined.RotateLeft,
+                                                                contentDescription = "Rotate 90 degrees counter-clockwise",
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                            Spacer(modifier = Modifier.width(3.dp))
+                                                            Text("90°", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                        }
+                                                        ExpressiveMorphingTonalButton(
+                                                            onClick = { onRotateCw(idx) },
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(38.dp),
+                                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            ),
+                                                        ) {
+                                                            Icon(
+                                                                Icons.AutoMirrored.Outlined.RotateRight,
+                                                                contentDescription = "Rotate 90 degrees clockwise",
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                            Spacer(modifier = Modifier.width(3.dp))
+                                                            Text("90°", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                        }
+                                                        ExpressiveMorphingTonalButton(
+                                                            onClick = { onDuplicate(idx) },
+                                                            modifier = Modifier
+                                                                .width(44.dp)
+                                                                .height(38.dp),
+                                                            contentPadding = PaddingValues(0.dp),
+                                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            ),
+                                                        ) {
+                                                            Text("+1", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                        }
+                                                        if (caps.canDeletePage) {
+                                                            ExpressiveMorphingTonalIconButton(
+                                                                onClick = { onRemoveByUid(item.uid) },
+                                                                enabled = activeNonDeletingCount > 1,
+                                                                modifier = Modifier.size(38.dp),
+                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                                ),
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Outlined.DeleteOutline,
+                                                                    contentDescription = "Delete page",
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Page ${idx + 1}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = when {
-                                            !item.imagePath.isNullOrBlank() -> "Inserted image page"
-                                            item.sourcePageIndex == -1 -> "Blank page"
-                                            else -> "Original page #${item.sourcePageIndex + 1}"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (item.rotationDegrees != 0) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    ) {
-                                        Text(
-                                            text = "${item.rotationDegrees}°",
-                                            style = CleanScanMonoMetricStyle,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (caps.canReorderPages) {
-                                    ExpressiveMorphingTonalIconButton(
-                                        onClick = { onMoveUp(idx) },
-                                        enabled = idx > 0,
-                                        modifier = Modifier.size(38.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
-                                            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
-                                        ),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.ArrowUpward,
-                                            contentDescription = "Move page up",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    ExpressiveMorphingTonalIconButton(
-                                        onClick = { onMoveDown(idx) },
-                                        enabled = idx < state.organizerPages.lastIndex,
-                                        modifier = Modifier.size(38.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
-                                            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
-                                        ),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.ArrowDownward,
-                                            contentDescription = "Move page down",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                ExpressiveMorphingTonalButton(
-                                    onClick = { onRotateCcw(idx) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ),
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.RotateLeft,
-                                        contentDescription = "Rotate 90 degrees counter-clockwise",
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("90°", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                }
-                                ExpressiveMorphingTonalButton(
-                                    onClick = { onRotateCw(idx) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ),
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.RotateRight,
-                                        contentDescription = "Rotate 90 degrees clockwise",
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("90°", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                }
-                                ExpressiveMorphingTonalButton(
-                                    onClick = { onDuplicate(idx) },
-                                    modifier = Modifier
-                                        .width(44.dp)
-                                        .height(38.dp),
-                                    contentPadding = PaddingValues(0.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ),
-                                ) {
-                                    Text("+1", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                }
-                                if (caps.canDeletePage) {
-                                    ExpressiveMorphingTonalIconButton(
-                                        onClick = { onRemove(idx) },
-                                        modifier = Modifier.size(38.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.DeleteOutline,
-                                            contentDescription = "Delete page",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
                                 }
                             }
                         }
@@ -1197,11 +1292,13 @@ internal fun ConvertGroupedSheetContent(
                                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                                     },
                                 )
+                                val origLabel = FileSizeFormatter.formatBytes(originalBytes)
+                                val targetLabel = FileSizeFormatter.formatKb(clampedTargetKb)
                                 Text(
                                     text = if (state.compressEnabled) {
-                                        "<= $clampedTargetKb KB (Orig: $originalKb KB)"
+                                        "<= $targetLabel (Orig: $origLabel)"
                                     } else {
-                                        "Disabled · No file size limit (Orig: $originalKb KB)"
+                                        "Disabled · No file size limit (Orig: $origLabel)"
                                     },
                                     style = CleanScanMonoMetricStyle,
                                     color = if (state.compressEnabled) {
@@ -1222,12 +1319,12 @@ internal fun ConvertGroupedSheetContent(
                             valueRange = minTargetKb.toFloat()..maxSliderKb.toFloat(),
                             enabled = state.compressEnabled,
                         )
-                        val rawPresets = listOf(100, 200, 500, 1000, 2000, 5000)
+                        val rawPresets = listOf(100, 200, 500, 1024, 2048, 5120)
                         val presets = rawPresets.filter { it in minTargetKb..maxSliderKb }
                         if (presets.isNotEmpty()) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(presets) { kb ->
-                                    val label = if (kb >= 1000 && kb % 1000 == 0) "${kb / 1000} MB" else "$kb KB"
+                                    val label = FileSizeFormatter.formatKb(kb)
                                     ExpressiveMorphingFilterChip(
                                         selected = state.compressEnabled && clampedTargetKb == kb,
                                         onClick = { onTargetKbChange(kb) },
@@ -1322,7 +1419,7 @@ internal fun ConvertGroupedSheetContent(
                             )
                             Text(
                                 text = when {
-                                    !budget.canUpscaleWithinLimit -> "Exceeds $clampedTargetKb KB limit"
+                                    !budget.canUpscaleWithinLimit -> "Exceeds ${FileSizeFormatter.formatKb(clampedTargetKb)} limit"
                                     !state.compressEnabled -> {
                                         val eff = String.format(java.util.Locale.US, "%.2fx", budget.effectiveUpscaleFactor)
                                         "$eff (No limit)"
@@ -1524,7 +1621,7 @@ internal fun OperationResultContinuationSheet(
                 ) {
                     Text(output.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(
-                        text = "${output.pageCount} page${if (output.pageCount == 1) "" else "s"} · ${(output.sizeBytes / 1024L).coerceAtLeast(1)} KB",
+                        text = "${output.pageCount} page${if (output.pageCount == 1) "" else "s"} · ${FileSizeFormatter.formatBytes(output.sizeBytes)}",
                         style = CleanScanMonoMetricStyle,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1608,14 +1705,15 @@ internal fun AddOrEditTextDialog(
                 ColorSwatchRow(selectedArgb = colorArgb, onSelect = { colorArgb = it })
             }
         },
-        dismissButton = { ExpressiveMorphingTonalButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = null,
         confirmButton = {
-            ExpressiveMorphingButton(
-                onClick = { onConfirm(text, sizeSp, colorArgb, font) },
-                enabled = text.isNotBlank(),
-            ) {
-                Text(if (isEditing) "Update" else "Add")
-            }
+            ExpressiveDialogActionRow(
+                dismissText = "Cancel",
+                onDismiss = onDismiss,
+                confirmText = if (isEditing) "Update" else "Add",
+                onConfirm = { onConfirm(text, sizeSp, colorArgb, font) },
+                confirmEnabled = text.isNotBlank(),
+            )
         },
     )
 }
@@ -1650,11 +1748,14 @@ internal fun AddShapeDialog(
                 ColorSwatchRow(selectedArgb = colorArgb, onSelect = { colorArgb = it })
             }
         },
-        dismissButton = { ExpressiveMorphingTonalButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = null,
         confirmButton = {
-            ExpressiveMorphingButton(onClick = { onConfirm(kind, colorArgb, strokePx) }) {
-                Text("Add Shape")
-            }
+            ExpressiveDialogActionRow(
+                dismissText = "Cancel",
+                onDismiss = onDismiss,
+                confirmText = "Add Shape",
+                onConfirm = { onConfirm(kind, colorArgb, strokePx) },
+            )
         },
     )
 }
@@ -2359,9 +2460,9 @@ internal fun SignaturePadDialog(
                 ) {
                     ExpressiveMorphingTonalButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                     ) {
-                        Text("Cancel")
+                        Text("Cancel", maxLines = 1)
                     }
                     ExpressiveMorphingButton(
                         onClick = {
@@ -2372,9 +2473,9 @@ internal fun SignaturePadDialog(
                             onSignatureSaved(file.absolutePath, applyToAllPages && pageCount > 1)
                         },
                         enabled = hasCanvasContent,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                     ) {
-                        Text("Place Signature")
+                        Text("Place Signature", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -2417,16 +2518,15 @@ internal fun SignaturePadDialog(
                     )
                 }
             },
-            dismissButton = {
-                ExpressiveMorphingTonalButton(onClick = { showSavePresetDialog = false }) {
-                    Text("Cancel")
-                }
-            },
+            dismissButton = null,
             confirmButton = {
-                ExpressiveMorphingButton(
-                    onClick = {
-                        val valid = validation as? SignaturePresetNameValidation.Valid ?: return@ExpressiveMorphingButton
-                        val bytes = renderCompositeSignaturePngBytes() ?: return@ExpressiveMorphingButton
+                ExpressiveDialogActionRow(
+                    dismissText = "Cancel",
+                    onDismiss = { showSavePresetDialog = false },
+                    confirmText = "Save Preset",
+                    onConfirm = {
+                        val valid = validation as? SignaturePresetNameValidation.Valid ?: return@ExpressiveDialogActionRow
+                        val bytes = renderCompositeSignaturePngBytes() ?: return@ExpressiveDialogActionRow
                         onSavePreset(valid.normalizedName, bytes) { result ->
                             result.onSuccess {
                                 showSavePresetDialog = false
@@ -2436,10 +2536,8 @@ internal fun SignaturePadDialog(
                             }
                         }
                     },
-                    enabled = validation is SignaturePresetNameValidation.Valid,
-                ) {
-                    Text("Save Preset")
-                }
+                    confirmEnabled = validation is SignaturePresetNameValidation.Valid,
+                )
             },
         )
     }
@@ -2501,26 +2599,39 @@ internal fun TextExportSaveDialog(
                 )
             }
         },
-        dismissButton = {
-            ExpressiveMorphingTonalButton(onClick = onDismiss) { Text("Cancel") }
-        },
+        dismissButton = null,
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ExpressiveMorphingTonalButton(
+                    onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Text("Cancel", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 ExpressiveMorphingTonalButton(
                     onClick = {
                         val clean = fileName.trim().removeSuffix(".txt").ifBlank { "CleanScan_Text" }
                         onShareText("$clean.txt")
                     },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                 ) {
-                    Text("Share")
+                    Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 ExpressiveMorphingButton(
                     onClick = {
                         val clean = fileName.trim().removeSuffix(".txt").ifBlank { "CleanScan_Text" }
                         onSaveToDevice("$clean.txt")
                     },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                 ) {
-                    Text("Save .txt")
+                    Text("Save .txt", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         },
@@ -2567,7 +2678,7 @@ internal fun ImageExportSaveSheet(
 
         result.filePaths.forEach { filePath ->
             val f = File(filePath)
-            val kb = (f.length() / 1024L).coerceAtLeast(1)
+            val sizeLabel = FileSizeFormatter.formatBytes(f.length())
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2580,7 +2691,7 @@ internal fun ImageExportSaveSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(f.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text("${result.format.label} · $kb KB", style = CleanScanMonoMetricStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${result.format.label} · $sizeLabel", style = CleanScanMonoMetricStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     FilledTonalButton(
                         onClick = { onSaveSingleToDevice(filePath, f.name, result.format.mimeType) },
